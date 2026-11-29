@@ -1,0 +1,16 @@
+# Merge this into ~/.hermes/config.yaml.
+#
+# 1. Put the key in ~/.hermes/.env (and in each profile's .env — a profile is a
+#    separate HERMES_HOME and cannot see another profile's .env):
+#
+#      OPENROUTER_API_KEY=sk-or-...
+#
+# 2. Pick a current model id with `hermes model`; ids are renamed over time.
+model:
+  provider: openrouter
+  default: anthropic/claude-sonnet-4.5
+
+# Optional: fail over without losing the conversation.
+# fallback_providers:
+#   - provider: openai
+#     model: gpt-4o-mini

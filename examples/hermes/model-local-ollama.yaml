@@ -1,0 +1,20 @@
+# Merge this into ~/.hermes/config.yaml (do not replace the whole file).
+#
+# Prerequisites:
+#   ollama pull qwen3:8b
+#   ollama create steward-qwen3 -f steward-qwen3.Modelfile   # sets num_ctx 65536
+#
+# `provider: custom` is what Hermes calls any OpenAI-compatible server;
+# ollama / vllm / llamacpp are accepted aliases for it.
+model:
+  provider: custom
+  default: steward-qwen3
+  base_url: http://127.0.0.1:11434/v1
+  # Must match the server's num_ctx. Ollama reports the model's *maximum*
+  # window, not the one it is serving, so pin it here explicitly.
+  context_length: 64000
+
+# Optional: degrade to a cloud model when the local server is not running.
+# fallback_providers:
+#   - provider: openrouter
+#     model: anthropic/claude-sonnet-4.5

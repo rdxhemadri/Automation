@@ -1,0 +1,22 @@
+# Add to configuration.yaml (Settings → Add-ons → File editor, or
+# config/configuration.yaml in the container), then restart Home Assistant.
+#
+# `demo:` generates a complete fake house — lights, covers, climate, media
+# players, locks, sensors, people — so Steward can be demonstrated without
+# owning a single smart device.
+
+demo:
+
+# A scene the agent can call by name. Create the same thing in the UI at
+# Settings → Automations & scenes → Scenes → Create scene, then copy the entity
+# id into steward.yaml:
+#
+#   home_assistant:
+#     scenes:
+#       movie: scene.movie
+#
+# scene:
+#   - name: Movie
+#     entities:
+#       light.living_room: { state: "on", brightness: 60 }
+#       media_player.living_room_tv: { state: "on" }

@@ -1,0 +1,113 @@
+# Steward configuration — the only file a customer edits.
+# Copy to steward.yaml (or let `steward init` generate it) and restart.
+version: 1
+
+site:
+  name: "Rao Residence"
+  kind: home            # home | office
+  timezone: "Asia/Kolkata"
+  # Areas are just labels for tools/prompts; devices live in Home Assistant.
+  areas: [living_room, study, kitchen, bedroom]
+
+server:
+  host: 127.0.0.1
+  port: 8790
+  audit_retention_days: 90
+
+identity:
+  # How quickly old evidence fades. A signal from two half-lives ago counts 25%.
+  half_life_seconds: 90
+  max_age_seconds: 900
+  # Decision thresholds over log-odds (see docs/IDENTITY.md).
+  confident_margin: 1.5
+  confident_floor: 2.0
+  candidate_floor: 1.0
+  # Behaviour-only evidence can never promote to "confident".
+  require_strong_signal: true
+  # Per-kind evidence weights (log-odds multipliers).
+  weights:
+    explicit: 3.2
+    voice: 2.4
+    face: 2.2
+    os_session: 1.7
+    device: 1.2
+    app_usage: 0.7
+    calendar: 0.4
+
+policy:
+  # Local time windows where only safety-critical actions may run.
+  quiet_hours: { start: "23:00", end: "06:30" }
+  # Action classes that are always refused, whatever the model asks for.
+  hard_deny:
+    - home.lock.unlock
+    - home.alarm.disarm
+    - home.camera.disable
+    - finance.*
+    - credentials.*
+    - system.shell
+  # Extra confirmation words are not accepted as confirmation; a person (or a
+  # UI button) must confirm. Never let the LLM self-confirm.
+  allow_guests: false
+
+home_assistant:
+  enabled: false
+  # entity_id → friendly label used in prompts
+  scenes:
+    good_morning: scene.good_morning
+    movie: scene.movie
+    away: scene.away
+    good_night: scene.good_night
+
+people:
+  - id: arjun
+    name: Arjun
+    role: owner                 # owner | member | guest
+    aliases: [arjun, aj, "arjun rao"]
+    hermes_profile: arjun       # ~/.hermes/profiles/arjun
+    os_users: [arjun]           # Windows/macOS/Linux login name(s)
+    browser_profiles:           # dedicated Chrome/Edge profile per person
+      chrome: "Profile 1"
+      edge: "Default"
+    accounts:
+      youtube: arjun@example.com
+      google: arjun@example.com
+      spotify: arjun
+    devices:                    # tokens your presence sensors report
+      - phone:arjun-iphone
+      - watch:arjun-watch
+    apps: [Code, Spotify, Notion]
+    quiet_hours: { start: "23:30", end: "07:00" }
+    permissions:
+      deny: ["accounts.send"]
+      extra_allow: []
+
+  - id: priya
+    name: Priya
+    role: member
+    aliases: [priya]
+    hermes_profile: priya
+    os_users: [priya]
+    browser_profiles:
+      chrome: "Profile 2"
+    accounts:
+      youtube: priya@example.com
+      google: priya@example.com
+    devices: [phone:priya-iphone]
+    apps: [Spotify, Figma]
+    permissions:
+      deny: []
+      extra_allow: []
+
+  - id: guest
+    name: Guest
+    role: guest                 # strict, read-mostly, never switches accounts
+    aliases: [guest]
+    hermes_profile: guest
+    os_users: []
+    browser_profiles: { chrome: "Guest Profile" }
+    accounts: {}
+    devices: []
+    apps: []
+    permissions:
+      deny: ["desktop.switch_account", "accounts.send", "home.security"]
+      extra_allow: []

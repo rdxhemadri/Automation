@@ -1,0 +1,224 @@
+"""SQLite persistence — stdlib only.
+
+Three things are stored: raw signals (short-lived, for explaining a decision),
+decisions (audit trail), and enrolled biometric vectors (never leaves the
+machine). Behaviour priors live in ``usage``.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import time
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+
+CREATE TABLE IF NOT EXISTS signals (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    at        REAL NOT NULL,
+    kind      TEXT NOT NULL,
+    person    TEXT,
+    score     REAL NOT NULL,
+    source    TEXT,
+    meta      TEXT
+);
+CREATE INDEX IF NOT EXISTS signals_at ON signals(at);
+
+CREATE TABLE IF NOT EXISTS decisions (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         REAL NOT NULL,
+    person     TEXT,
+    decision   TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    payload    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS decisions_at ON decisions(at);
+
+CREATE TABLE IF NOT EXISTS enrollments (
+    person     TEXT NOT NULL,
+    kind       TEXT NOT NULL,
+    vector     BLOB NOT NULL,
+    samples    INTEGER NOT NULL DEFAULT 1,
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (person, kind)
+);
+
+CREATE TABLE IF NOT EXISTS usage (
+    person TEXT NOT NULL,
+    app    TEXT NOT NULL,
+    hour   INTEGER NOT NULL,
+    count  INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (person, app, hour)
+);
+
+CREATE TABLE IF NOT EXISTS audit (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    at      REAL NOT NULL,
+    person  TEXT,
+    action  TEXT NOT NULL,
+    risk    TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    detail  TEXT
+);
+CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
+"""
+
+
+def connect(db_path: str | Path) -> sqlite3.Connection:
+    path = Path(db_path).expanduser()
+    if path.parent and str(path.parent) not in ("", "."):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def init_db(db_path: str | Path) -> sqlite3.Connection:
+    conn = connect(db_path)
+    conn.executescript(SCHEMA)
+    conn.commit()
+    return conn
+
+
+# -- signals ---------------------------------------------------------------
+
+def record_signal(conn: sqlite3.Connection, sig: dict[str, Any]) -> None:
+    conn.execute(
+        "INSERT INTO signals (at, kind, person, score, source, meta) VALUES (?,?,?,?,?,?)",
+        (
+            float(sig.get("at") or time.time()),
+            str(sig["kind"]),
+            sig.get("person"),
+            float(sig["score"]),
+            str(sig.get("source") or ""),
+            json.dumps(sig.get("meta") or {}),
+        ),
+    )
+    conn.commit()
+
+
+def recent_signals(conn: sqlite3.Connection, max_age: float, now: float | None = None) -> list[dict[str, Any]]:
+    now = time.time() if now is None else now
+    rows = conn.execute(
+        "SELECT at, kind, person, score, source, meta FROM signals WHERE at >= ? ORDER BY at DESC",
+        (now - max_age,),
+    ).fetchall()
+    out = []
+    for row in rows:
+        item = dict(row)
+        item["meta"] = json.loads(item["meta"] or "{}")
+        out.append(item)
+    return out
+
+
+def prune(conn: sqlite3.Connection, older_than: float) -> int:
+    cutoff = time.time() - older_than
+    cur = conn.execute("DELETE FROM signals WHERE at < ?", (cutoff,))
+    conn.execute("DELETE FROM decisions WHERE at < ?", (cutoff,))
+    conn.commit()
+    return cur.rowcount
+
+
+# -- decisions -------------------------------------------------------------
+
+def record_decision(conn: sqlite3.Connection, estimate: dict[str, Any], at: float | None = None) -> None:
+    conn.execute(
+        "INSERT INTO decisions (at, person, decision, confidence, payload) VALUES (?,?,?,?,?)",
+        (
+            float(at or time.time()),
+            estimate.get("person"),
+            str(estimate["decision"]),
+            float(estimate.get("confidence") or 0.0),
+            json.dumps(estimate),
+        ),
+    )
+    conn.commit()
+
+
+# -- enrollments -----------------------------------------------------------
+
+def save_embedding(conn: sqlite3.Connection, person: str, kind: str,
+                   vector: Iterable[float], samples: int = 1) -> None:
+    import array
+
+    blob = array.array("f", [float(v) for v in vector]).tobytes()
+    now = time.time()
+    conn.execute(
+        """INSERT INTO enrollments (person, kind, vector, samples, updated_at)
+           VALUES (?,?,?,?,?)
+           ON CONFLICT(person, kind) DO UPDATE SET
+             vector=excluded.vector, samples=excluded.samples, updated_at=excluded.updated_at""",
+        (person, kind, blob, samples, now),
+    )
+    conn.commit()
+
+
+def load_embedding(conn: sqlite3.Connection, person: str, kind: str) -> list[float] | None:
+    import array
+
+    row = conn.execute(
+        "SELECT vector FROM enrollments WHERE person=? AND kind=?", (person, kind)
+    ).fetchone()
+    if not row:
+        return None
+    arr = array.array("f")
+    arr.frombytes(row["vector"])
+    return list(arr)
+
+
+def enrolled_people(conn: sqlite3.Connection, kind: str) -> list[str]:
+    rows = conn.execute("SELECT person FROM enrollments WHERE kind=?", (kind,)).fetchall()
+    return [r["person"] for r in rows]
+
+
+def delete_embedding(conn: sqlite3.Connection, person: str, kind: str | None = None) -> int:
+    """Forget a person's biometric data — a customer request, not a model tool."""
+    if kind:
+        cur = conn.execute("DELETE FROM enrollments WHERE person=? AND kind=?", (person, kind))
+    else:
+        cur = conn.execute("DELETE FROM enrollments WHERE person=?", (person,))
+    conn.commit()
+    return cur.rowcount
+
+
+# -- usage priors ----------------------------------------------------------
+
+def bump_usage(conn: sqlite3.Connection, person: str, app: str, hour: int | None = None) -> None:
+    hour = int(time.localtime().tm_hour if hour is None else hour)
+    conn.execute(
+        """INSERT INTO usage (person, app, hour, count) VALUES (?,?,?,1)
+           ON CONFLICT(person, app, hour) DO UPDATE SET count=count+1""",
+        (person, app, hour),
+    )
+    conn.commit()
+
+
+def usage_counts(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute("SELECT person, app, hour, count FROM usage").fetchall()
+    return [dict(r) for r in rows]
+
+
+# -- audit -----------------------------------------------------------------
+
+def audit(conn: sqlite3.Connection, *, person: str | None, action: str, risk: str,
+          outcome: str, detail: dict[str, Any] | str | None = None) -> None:
+    if isinstance(detail, dict):
+        detail = json.dumps(detail)
+    conn.execute(
+        "INSERT INTO audit (at, person, action, risk, outcome, detail) VALUES (?,?,?,?,?,?)",
+        (time.time(), person, action, risk, outcome, detail),
+    )
+    conn.commit()
+
+
+def recent_audit(conn: sqlite3.Connection, limit: int = 50) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT at, person, action, risk, outcome, detail FROM audit ORDER BY at DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [dict(r) for r in rows]

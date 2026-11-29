@@ -1,0 +1,21 @@
+services:
+  steward:
+    build: .
+    container_name: steward
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      STEWARD_CONFIG: /data/steward.yaml
+      STEWARD_DB: /data/var/steward.db
+    ports:
+      # Loopback only: the daemon holds the Home Assistant token.
+      - "127.0.0.1:8790:8790"
+    volumes:
+      - ./steward.yaml:/data/steward.yaml:ro
+      - ./var:/data/var
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8790/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
