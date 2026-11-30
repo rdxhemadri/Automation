@@ -47,7 +47,7 @@ isolation, and a policy layer that refuses the dangerous 2 %**.
 No GPU, no Home Assistant, no microphone, no API key:
 
 ```bash
-git clone https://github.com/<you>/steward.git && cd steward
+git clone https://github.com/rdxhemadri/Automation.git && cd Automation
 python -m venv .venv && .venv/Scripts/activate      # Windows
 # source .venv/bin/activate                          # macOS / Linux
 pip install -e .
@@ -177,8 +177,8 @@ tests/                 fusion, policy, adapters, config, actions, server, hermes
 
 Verified in this repository's test suite and manual runs:
 
-* 90 tests pass; `ruff check src tests` is clean; `uv build --wheel` produces a
-  wheel that contains the plugin and MCP modules.
+* 96 tests pass; `ruff check src tests` is clean; `python -m build --wheel`
+  produces a wheel that contains the plugin, MCP modules and the example site.
 * `steward demo`, `steward simulate`, `steward act --dry-run` run with no
   network.
 * The daemon answers `/healthz` and `/v1/identity`; `/v1/identity` returns 401
@@ -212,6 +212,7 @@ Start at [docs/README.md](docs/README.md) — a one-screen index of every guide.
 | [SECURITY](docs/SECURITY.md) | threat model, guardrails, data handling |
 | [RESEARCH](docs/RESEARCH.md) | what exists today and what actually breaks |
 | [COMMERCIAL](docs/COMMERCIAL.md) | packaging, pricing, licensing, white-label |
+| [MAINTAINING](docs/MAINTAINING.md) | CI, releases, dependency updates, support policy |
 
 ## License
 

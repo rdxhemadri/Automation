@@ -1,0 +1,26 @@
+# --- Python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# --- Steward site data -----------------------------------------------------
+# A site's database, audit trail and per-person browser profiles are private
+# and machine-specific. They must never be committed.
+steward.yaml
+.env
+var/
+*.db
+*.db-journal
+browser-profiles/
+
+# --- Editors / OS ----------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -8,7 +8,7 @@
 # the install directory except ~/.hermes (Hermes itself) and ~/.steward.
 set -euo pipefail
 
-REPO_URL="${STEWARD_REPO:-https://github.com/your-org/steward.git}"
+REPO_URL="${STEWARD_REPO:-https://github.com/rdxhemadri/Automation.git}"
 INSTALL_DIR="${STEWARD_HOME:-$HOME/.steward/app}"
 PYTHON_BIN="${PYTHON:-python3}"
 

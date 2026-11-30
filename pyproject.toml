@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "steward-agent"
-version = "0.2.0"
+version = "0.2.1"
 description = "Identity-aware automation agent for homes and offices, running on the Hermes agent harness."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -43,8 +43,19 @@ dev = ["pytest>=8.0", "ruff>=0.4"]
 [project.scripts]
 steward = "steward.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/rdxhemadri/Automation"
+Documentation = "https://github.com/rdxhemadri/Automation/blob/main/docs/README.md"
+Issues = "https://github.com/rdxhemadri/Automation/issues"
+Changelog = "https://github.com/rdxhemadri/Automation/blob/main/CHANGELOG.md"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/steward"]
+
+# `steward demo` falls back to the example site so a fresh install works before
+# `steward init` has written steward.yaml. That file must be in the wheel.
+[tool.hatch.build.targets.wheel.force-include]
+"steward.example.yaml" = "steward/steward.example.yaml"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

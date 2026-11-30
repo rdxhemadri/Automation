@@ -151,6 +151,11 @@ def model_config(
     """
     spec = PROVIDERS.get(provider, {})
     block: dict[str, Any] = {"provider": spec.get("provider") or provider}
+    # Local OpenAI-compatible servers (Ollama, vLLM, llama.cpp, LM Studio) only
+    # speak /v1/chat/completions. Declaring the wire format stops Hermes from
+    # guessing and sending a Responses-style request a local server rejects.
+    if spec.get("local"):
+        block["api_mode"] = "chat_completions"
     default = (model or spec.get("model") or "").strip()
     if default:
         block["default"] = default

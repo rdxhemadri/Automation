@@ -4,6 +4,46 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [0.2.1] — 2026-11-30
+
+The repository is now something a stranger can clone, run and maintain.
+
+### Fixed
+
+* **`steward demo` crashed on a fresh clone.** It needed a `steward.yaml` that
+  only `steward init` writes, so the first command the README promises ended in
+  a traceback. Read-only commands (`demo`, `simulate`, `who`) now fall back to
+  the shipped example site; `steward act` deliberately does not, so a real side
+  effect can never run against demo people.
+* **Configuration mistakes print a message, not a stack trace.** `steward <cmd>`
+  catches `ConfigError` and exits 2 with the reason.
+* **Missing `.env.example`.** `steward init` copied a file that did not exist,
+  so every variable it documents was invented fresh each time. The file is now
+  in the repository and in the wheel.
+* **Local model blocks did not declare their wire format.** They now set
+  `api_mode: chat_completions`, which is what Ollama, LM Studio, vLLM and
+  llama.cpp actually serve; switching back to a cloud provider removes it.
+
+### Added
+
+* **CI** (`.github/workflows/ci.yml`): ruff, the test suite on Python
+  3.10/3.12/3.13, an offline `steward demo` smoke test in an empty directory,
+   `steward doctor` against the example site, a wheel content check and a
+  Docker build.
+* **`.gitignore`** — bytecode, virtualenvs, `steward.yaml`, `.env`, `var/` and
+  per-person browser profiles are no longer candidates for a commit.
+* **Dependabot** for pip and GitHub Actions.
+* **`docs/MAINTAINING.md`** — branch protection, release steps, version bumps,
+  support policy and the monthly checklist.
+
+### Changed
+
+* `install.sh`, `install.ps1`, `README.md` and `docs/QUICKSTART.md` clone the
+  real repository instead of `github.com/<you>/steward`.
+* `pyproject.toml` gained `[project.urls]`.
+* The daemon uses a FastAPI lifespan handler instead of the deprecated
+  `@app.on_event("startup")`.
+
 ## [0.2.0] — 2026-11-29
 
 Setup is now a product surface, not an afterthought.

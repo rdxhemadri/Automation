@@ -65,6 +65,7 @@ people:
 """
 
 ENV_PATH = Path(".env")
+EXAMPLE_CONFIG = "steward.example.yaml"
 
 
 # -- small helpers ---------------------------------------------------------
@@ -123,10 +124,27 @@ def _update_env(path: Path, updates: dict[str, str]) -> None:
 
 
 def _example_config() -> str:
-    candidate = Path(__file__).resolve().parents[2] / "steward.example.yaml"
+    candidate = _bundled_example()
     if candidate.exists():
         return candidate.read_text(encoding="utf-8")
     return MINIMAL_CONFIG
+
+
+def _bundled_example() -> Path | None:
+    """The example site shipped with the checkout (or beside the cwd).
+
+    The README promises `steward demo` in a fresh clone, before anything has
+    been written. Falling back to the example config is what keeps that
+    promise: a brand-new install must never greet a buyer with a traceback.
+    """
+    # Wheel installs carry a copy inside the package; a checkout has it at the
+    # root. A user's own copy in the cwd wins over both.
+    package = Path(__file__).resolve().parent
+    for base in (Path.cwd(), package, Path(__file__).resolve().parents[2]):
+        candidate = base / EXAMPLE_CONFIG
+        if candidate.exists():
+            return candidate
+    return None
 
 
 # -- init ------------------------------------------------------------------
@@ -265,8 +283,21 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 # -- enroll / who ----------------------------------------------------------
 
-def _local_service(args: argparse.Namespace) -> tuple[Config, IdentityService]:
-    config = load_config(getattr(args, "config", None))
+def _local_service(
+    args: argparse.Namespace, *, allow_example: bool = False
+) -> tuple[Config, IdentityService]:
+    explicit = getattr(args, "config", None)
+    try:
+        config = load_config(explicit)
+    except ConfigError:
+        # Only read-only commands get the fallback, and never when a path was
+        # named on the command line: `steward act` must not run a real side
+        # effect against demo people, and a typo must not be papered over.
+        example = _bundled_example() if allow_example and not explicit else None
+        if example is None:
+            raise
+        _say(f"no steward.yaml found - using the shipped example ({example})\n")
+        config = load_config(example)
     conn = db.init_db(getattr(args, "db", None) or os.environ.get("STEWARD_DB", "./var/steward.db"))
     return config, IdentityService(config, conn)
 
@@ -289,7 +320,7 @@ def cmd_enroll(args: argparse.Namespace) -> int:
 
 
 def cmd_who(args: argparse.Namespace) -> int:
-    _config, service = _local_service(args)
+    _config, service = _local_service(args, allow_example=True)
     estimate = service.current()
     _say(f"person:     {estimate.person or '(unknown)'}")
     _say(f"decision:   {estimate.decision.value}")
@@ -302,7 +333,7 @@ def cmd_who(args: argparse.Namespace) -> int:
 
 
 def cmd_simulate(args: argparse.Namespace) -> int:
-    config, service = _local_service(args)
+    config, service = _local_service(args, allow_example=True)
     if args.person not in config.people:
         _say(f"unknown person '{args.person}'")
         return 2
@@ -511,7 +542,7 @@ class _DemoHome:
 
 def cmd_demo(args: argparse.Namespace) -> int:
     """A 90-second demo of identity, policy and tools - no hardware, no side effects."""
-    config, service = _local_service(args)
+    config, service = _local_service(args, allow_example=True)
     owner = next((person for person in config.people.values() if person.is_owner), None)
     if owner is None:
         _say("no owner in steward.yaml")
@@ -636,7 +667,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except ConfigError as exc:
+        # A configuration mistake is a message, not a stack trace.
+        _say(f"steward: {exc}")
+        return 2
 
 
 if __name__ == "__main__":  # pragma: no cover

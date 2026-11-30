@@ -131,7 +131,7 @@ def _merge_profile_config(
             # Moving to another model must not leave the old endpoint behind:
             # a stale `base_url` sends cloud requests to a local port. `model`
             # is a legacy alias for `default`; never keep both.
-            for stale in ("model", "base_url", "context_length"):
+            for stale in ("model", "base_url", "context_length", "api_mode"):
                 existing_model.pop(stale, None)
             existing_model.update(model)
         elif not configured:

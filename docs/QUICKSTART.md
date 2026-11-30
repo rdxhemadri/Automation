@@ -126,8 +126,8 @@ smart plug: [SETUP-HOME-ASSISTANT.md](SETUP-HOME-ASSISTANT.md).
 ## 4. Steward
 
 ```bash
-git clone https://github.com/<you>/steward.git
-cd steward
+git clone https://github.com/rdxhemadri/Automation.git
+cd Automation
 
 python -m venv .venv
 .venv\Scripts\activate            # Windows

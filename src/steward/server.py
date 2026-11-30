@@ -20,6 +20,7 @@ GET  /v1/audit                recent audit rows
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import os
 import time
@@ -80,7 +81,15 @@ def create_app(config: Config | None = None, db_path: str | None = None) -> Fast
     service = IdentityService(cfg, conn)
     executor = ActionExecutor(cfg, service, conn)
 
-    app = FastAPI(title="Steward", version=__version__)
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        # The audit row is the daemon's own start marker: if it is missing, the
+        # process never came up cleanly.
+        db.audit(conn, person=None, action="daemon.start", risk="low",
+                 outcome="ok", detail={"version": __version__})
+        yield
+
+    app = FastAPI(title="Steward", version=__version__, lifespan=lifespan)
     app.state.config = cfg
     app.state.conn = conn
     app.state.service = service
@@ -186,11 +195,6 @@ def create_app(config: Config | None = None, db_path: str | None = None) -> Fast
     @app.get("/v1/audit", dependencies=[Depends(_require_token)])
     def audit(limit: int = 50) -> dict:
         return {"ok": True, "audit": db.recent_audit(conn, limit=min(max(limit, 1), 500))}
-
-    @app.on_event("startup")
-    def _startup() -> None:
-        db.audit(conn, person=None, action="daemon.start", risk="low",
-                 outcome="ok", detail={"version": __version__})
 
     return app
 

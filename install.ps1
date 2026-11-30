@@ -7,7 +7,7 @@
 
 $ErrorActionPreference = "Stop"
 
-$RepoUrl     = if ($env:STEWARD_REPO) { $env:STEWARD_REPO } else { "https://github.com/your-org/steward.git" }
+$RepoUrl     = if ($env:STEWARD_REPO) { $env:STEWARD_REPO } else { "https://github.com/rdxhemadri/Automation.git" }
 $InstallDir  = if ($env:STEWARD_HOME) { $env:STEWARD_HOME } else { Join-Path $HOME ".steward\app" }
 $PythonBin   = if ($env:PYTHON) { $env:PYTHON } else { "python" }
 

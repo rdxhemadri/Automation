@@ -18,6 +18,7 @@ step. If a check fails, stop — the next guide assumes the previous one passed.
 | fix something that broke | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | — |
 | understand the design before trusting it | [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md) | 20 min |
 | sell or price it | [COMMERCIAL.md](COMMERCIAL.md) | 15 min |
+| maintain or release it | [MAINTAINING.md](MAINTAINING.md) | 10 min |
 
 ## Mental model in six lines
 
@@ -51,6 +52,7 @@ person speaks
 | [RESEARCH.md](RESEARCH.md) | sourced research: Hermes, Home Assistant, computer-use, voice biometrics, what breaks |
 | [ROADMAP.md](ROADMAP.md) | what is next, and what is deliberately out of scope |
 | [COMMERCIAL.md](COMMERCIAL.md) | packages, pricing anchors, onboarding checklist, consent template |
+| [MAINTAINING.md](MAINTAINING.md) | CI, releases, dependency updates, support policy |
 
 ## Conventions used in the guides
 

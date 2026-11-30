@@ -88,6 +88,16 @@ def test_local_model_block_points_at_the_server():
     assert block["base_url"] == "http://127.0.0.1:11434/v1"
     # Ollama defaults to a 4k window under 24 GB VRAM, which breaks tool calls.
     assert block["context_length"] >= 64000
+    # Local servers only speak /v1/chat/completions; say so explicitly.
+    assert block["api_mode"] == "chat_completions"
+
+
+def test_cloud_model_block_leaves_api_mode_to_hermes():
+    from steward.hermes.models import model_config
+
+    block = model_config("openrouter", "anthropic/claude-sonnet-4.5")
+    assert "api_mode" not in block
+    assert "base_url" not in block
 
 
 def test_profile_env_receives_the_model_key(config, tmp_path, monkeypatch):
@@ -123,6 +133,8 @@ def test_switching_to_cloud_drops_the_local_endpoint(config, tmp_path, monkeypat
     # A stale base_url would send cloud requests to 127.0.0.1.
     assert "base_url" not in data["model"]
     assert "context_length" not in data["model"]
+    # A stale api_mode would keep the local wire format on a cloud provider.
+    assert "api_mode" not in data["model"]
     assert data["model"]["provider"] == "openrouter"
 
 
