@@ -102,6 +102,23 @@ def test_quiet_hours_ask_first(config):
     assert decision.requires_confirmation
 
 
+def test_quiet_hours_do_not_block_reads(config):
+    """Blocking a state read at 2 a.m. would leave the agent unable to answer."""
+    arjun = config.people["arjun"]
+    for action in ("home.read", "identity.status", "accounts.list"):
+        decision = authorize(action, arjun, site=SITE, policy=POLICY, now=NIGHT)
+        assert decision.allowed, action
+
+
+def test_desktop_actions_shipped_as_tools_are_classified(config):
+    """An unclassified verb is HIGH risk, so a shipped tool would be unusable."""
+    arjun = config.people["arjun"]
+    for action in ("desktop.open_service", "desktop.focus_app", "home.lock.lock"):
+        decision = authorize(action, arjun, site=SITE, policy=POLICY, now=NOON)
+        assert decision.risk is Risk.LOW, action
+        assert decision.allowed, action
+
+
 def test_quiet_hours_extra_allow(config):
     arjun = config.people["arjun"]
     permissive = type(arjun)(

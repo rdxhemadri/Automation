@@ -161,7 +161,9 @@ def launch(
         )
     # `root` is where Steward keeps its isolated profiles (var/browser-profiles).
     user_data = profile_dir(profiles_root or root, person_id, app)
-    user_data.mkdir(parents=True, exist_ok=True)
+    if not dry_run:
+        # A dry run must leave nothing behind, not even an empty profile dir.
+        user_data.mkdir(parents=True, exist_ok=True)
     command = build_launch_command(
         binary, user_data, url=url, profile_directory=profile_directory
     )

@@ -217,12 +217,18 @@ sqlite3 var/steward.db "select at, person, action, risk, outcome from audit orde
 sqlite3 var/steward.db "select at, person, decision, confidence from decisions order by id desc limit 20;"
 ```
 
-`policy.audit_retention_days` (default 90) is the documented retention window;
-prune with a cron job if you need it enforced:
+`server.audit_retention_days` (default 90) is the retention window, and the
+daemon enforces it on every start: signals older than twice `identity.max_age_seconds`
+are dropped, and decisions plus audit rows older than the window are deleted.
+Nothing needs a cron job, and `steward run` reports the counts in the audit log.
 
-```sql
-DELETE FROM audit WHERE at < strftime('%s','now') - 90*86400;
-DELETE FROM signals WHERE at < strftime('%s','now') - 86400;
+To apply it immediately without waiting for a restart:
+
+```bash
+python -c "from steward import db; from steward.config import load_config; \
+c=load_config(); print(db.enforce_retention(db.init_db('var/steward.db'), \
+signal_max_age=c.identity.max_age_seconds, \
+audit_retention_days=(c.raw.get('server') or {}).get('audit_retention_days', 90)))"
 ```
 
 Biometric deletion: `DELETE FROM enrollments WHERE person_id = 'arjun';` — that

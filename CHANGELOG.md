@@ -4,6 +4,52 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [0.2.2] — 2026-11-30
+
+Tools that shipped but could never run, and a README that showed its architecture
+as ASCII art.
+
+### Fixed
+
+* **Two shipped tools were unreachable.** `desktop.open_service` and
+  `desktop.focus_app` were missing from `RISK_TABLE`, so the policy engine treated
+  them as unknown → HIGH risk → "needs human confirmation", which an MCP call can
+  never supply. `focus_window` was dead as a result. Both are now LOW risk, with a
+  test that fails if a dispatched action is left unclassified.
+* **Quiet hours blocked read-only actions.** Asking "is the door locked?" at 2 a.m.
+  was refused. Quiet hours now gate side effects only.
+* **Audit retention was documented but never enforced.** `db.enforce_retention`
+  runs on daemon startup: signals older than twice the fusion window and audit
+  rows older than `server.audit_retention_days` (default 90) are deleted.
+* **`steward demo` wrote into the site database.** It now uses a throwaway
+  database unless one is named, so it leaves no audit rows behind, creates no
+  browser profile directory, and prints the same numbers on every run.
+* `steward/hermes/plugin/tools.py` used `urllib.parse.quote` without importing
+  `urllib.parse`; it worked only because `urllib.request` imports it as a side
+  effect.
+* Removed `policy.confirmation_token`, which looked like a feature and was never
+  redeemable. Confirmation is the `confirmed` flag from a human surface, as
+  `SECURITY.md` already states.
+
+### Added
+
+* **`tools/make_figures.py`** — generates `architecture.svg`, `fusion.svg`,
+  `risk-matrix.svg` and `demo.svg` from the code itself (real decay curve, real
+  risk table, real `steward demo` output). CI fails if `docs/assets` is stale.
+* **`tools/smoke.py`** — starts the real daemon on a free port, checks auth,
+  signal ingest, a refusal, the audit trail, then speaks MCP over stdio to all
+  three servers and asks for their tool lists. 13 checks, no hardware, no network.
+* CI workflow (now pushed), figures check, and lint coverage for `tools/`.
+
+### Changed
+
+* README rewritten around the generated figures: badges, a real demo capture, the
+  architecture, the risk matrix and the fusion maths instead of a text diagram.
+* `docs/OPERATIONS.md` pointed at `policy.audit_retention_days`, which does not
+  exist; the key is `server.audit_retention_days` and it is now enforced.
+* `docs/ARCHITECTURE.md` replaces its ASCII sketch with the figure plus a numbered
+  request sequence; `IDENTITY.md` and `SECURITY.md` embed their relevant figure.
+
 ## [0.2.1] — 2026-11-30
 
 The repository is now something a stranger can clone, run and maintain.

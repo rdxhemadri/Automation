@@ -542,6 +542,27 @@ class _DemoHome:
 
 def cmd_demo(args: argparse.Namespace) -> int:
     """A 90-second demo of identity, policy and tools - no hardware, no side effects."""
+    # A demo must not write into the site's audit trail, and must give the same
+    # answer twice: habit priors from earlier runs would otherwise drift the
+    # confidence numbers. Unless a database is named, use a throwaway one.
+    throwaway: str | None = None
+    if not args.db and not os.environ.get("STEWARD_DB"):
+        import tempfile
+
+        workspace = tempfile.mkdtemp(prefix="steward-demo-")
+        throwaway = os.path.join(workspace, "demo.db")
+        args.db = throwaway
+
+    try:
+        return _run_demo(args)
+    finally:
+        if throwaway:
+            import shutil
+
+            shutil.rmtree(os.path.dirname(throwaway), ignore_errors=True)
+
+
+def _run_demo(args: argparse.Namespace) -> int:
     config, service = _local_service(args, allow_example=True)
     owner = next((person for person in config.people.values() if person.is_owner), None)
     if owner is None:

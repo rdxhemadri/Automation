@@ -31,6 +31,20 @@ def test_simulate_runs_in_an_empty_directory(tmp_path, monkeypatch):
     assert main(["simulate", "arjun"]) == 0
 
 
+def test_demo_is_repeatable_and_leaves_no_database(tmp_path, monkeypatch, capsys):
+    """A second run must print the same decision, and the site DB stays clean."""
+    _isolate(tmp_path, monkeypatch)
+    monkeypatch.delenv("STEWARD_DB", raising=False)
+
+    assert main(["demo"]) == 0
+    first = capsys.readouterr().out
+    assert main(["demo"]) == 0
+    second = capsys.readouterr().out
+
+    assert first == second
+    assert not (tmp_path / "var" / "steward.db").exists()
+
+
 def test_act_never_falls_back_to_the_example_site(tmp_path, monkeypatch, capsys):
     """A real side effect must never run against demo people."""
     _isolate(tmp_path, monkeypatch)

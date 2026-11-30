@@ -85,6 +85,12 @@ def create_app(config: Config | None = None, db_path: str | None = None) -> Fast
     async def lifespan(_app: FastAPI):
         # The audit row is the daemon's own start marker: if it is missing, the
         # process never came up cleanly.
+        retention_days = float((cfg.raw.get("server") or {}).get("audit_retention_days", 90) or 90)
+        db.enforce_retention(
+            conn,
+            signal_max_age=cfg.identity.max_age_seconds,
+            audit_retention_days=retention_days,
+        )
         db.audit(conn, person=None, action="daemon.start", risk="low",
                  outcome="ok", detail={"version": __version__})
         yield

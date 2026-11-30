@@ -124,6 +124,34 @@ def prune(conn: sqlite3.Connection, older_than: float) -> int:
     return cur.rowcount
 
 
+def enforce_retention(
+    conn: sqlite3.Connection,
+    *,
+    signal_max_age: float,
+    audit_retention_days: float,
+    now: float | None = None,
+) -> dict[str, int]:
+    """Apply the retention the customer was promised.
+
+    Signals are transient evidence and only need to outlive ``max_age``; the
+    audit trail is the deliverable that survives (a client, and in some
+    jurisdictions a regulator, expects to read it back). Documents promise 90
+    days, so something has to actually delete older rows.
+    """
+    now = time.time() if now is None else now
+    # Keep twice the fusion window so `steward who --explain` can still explain
+    # a decision made just before the cutoff.
+    signal_cutoff = now - max(float(signal_max_age) * 2, 60.0)
+    audit_cutoff = now - max(float(audit_retention_days), 1.0) * 86400.0
+    deleted = {
+        "signals": conn.execute("DELETE FROM signals WHERE at < ?", (signal_cutoff,)).rowcount,
+        "decisions": conn.execute("DELETE FROM decisions WHERE at < ?", (audit_cutoff,)).rowcount,
+        "audit": conn.execute("DELETE FROM audit WHERE at < ?", (audit_cutoff,)).rowcount,
+    }
+    conn.commit()
+    return deleted
+
+
 # -- decisions -------------------------------------------------------------
 
 def record_decision(conn: sqlite3.Connection, estimate: dict[str, Any], at: float | None = None) -> None:
