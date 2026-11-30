@@ -1,70 +1,67 @@
+<div align="center">
+
 # Steward
 
-**An identity-aware automation agent for a home or a small office.** It works out
-*who* is asking — from voice, device presence, the OS session and their habits —
-then runs that person's own agent profile, opens *their* browser/YouTube/Gmail
-profile, and operates Home Assistant, desktop apps and accounts through LLM tool
-calls.
+### Identity-aware automation for a home or a small office.
 
-Steward is a small product shell around the [Hermes agent
+It works out *who* is asking — from voice, OS session, device presence and habit —
+then runs that person's own agent profile, opens *their* browser and accounts, and
+operates Home Assistant, desktop apps and services through LLM tool calls.
+
+[![CI](https://github.com/rdxhemadri/Automation/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rdxhemadri/Automation/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0f766e.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-0f766e.svg)](pyproject.toml)
+[![Runs on Hermes](https://img.shields.io/badge/runs%20on-Hermes%20Agent-0f766e.svg)](https://hermes-agent.nousresearch.com)
+
+[Quickstart](docs/QUICKSTART.md) · [Docs](docs/README.md) · [Demo](docs/DEMO.md) · [Security](docs/SECURITY.md) · [Why it is built this way](docs/ARCHITECTURE.md)
+
+</div>
+
+---
+
+Steward is a product shell around the [Hermes agent
 harness](https://github.com/NousResearch/hermes-agent). Hermes supplies the model
 loop, memory, skills, MCP tool runtime and messaging gateways. Steward supplies
 the part Hermes deliberately does not have: **per-person identity, per-person
 isolation, and a policy layer that refuses the dangerous 2 %**.
 
-```
-  voice / face ────────▶┌──────────────────────────────────────────────┐
-  phone / watch BLE ───▶│  Identity Service  (FastAPI, SQLite, local)  │
-  OS login session ────▶│  signals → log-odds fusion → "who is here?"  │
-  app-usage history ───▶│  confidence + evidence + audit trail         │
-                        └───────────────┬──────────────────────────────┘
-                                        │ confident(person)
-                        ┌───────────────▼──────────────────────────────┐
-                        │  Policy engine  (deny-by-default, hard denies)│
-                        └───────────────┬──────────────────────────────┘
-             ┌──────────────────────────┼───────────────────────────────┐
-             ▼                          ▼                               ▼
-   ┌──────────────────┐      ┌────────────────────┐        ┌──────────────────┐
-   │ MCP: steward.home│      │ MCP: steward.desktop│       │ MCP: steward.id  │
-   │ Home Assistant   │      │ Chrome/Edge profile │       │ who / confirm /  │
-   │ scenes, devices  │      │ apps, accounts      │       │ enrol            │
-   └────────┬─────────┘      └─────────┬──────────┘        └────────┬─────────┘
-            └──────────────┬───────────┴────────────────────────────┘
-                           ▼
-              ┌───────────────────────────────┐
-              │  Hermes agent (one profile    │
-              │  per person: SOUL.md, memory, │
-              │  skills, toolsets, gateway)   │
-              └───────────────┬───────────────┘
-                              ▼
-                    model: local (Ollama / LM Studio /
-                    llama.cpp / vLLM) or cloud (OpenAI /
-                    Claude / Gemini / OpenRouter / Nous)
-```
+A customer configures one file (`steward.yaml`), points it at a model and a hub,
+and gets a working house or office agent. Nothing else is hand-wired.
 
 ## See it in 90 seconds
 
-No GPU, no Home Assistant, no microphone, no API key:
+No GPU, no Home Assistant, no microphone, no API key, no configuration:
 
 ```bash
 git clone https://github.com/rdxhemadri/Automation.git && cd Automation
-python -m venv .venv && .venv/Scripts/activate      # Windows
-# source .venv/bin/activate                          # macOS / Linux
+python -m venv .venv && . .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -e .
-
 steward demo
 ```
 
-It simulates two identity signals, prints the fused decision with the evidence
-that produced it, then runs four tool calls against a fake hub — three succeed,
-and `home.lock.unlock` is refused by the policy layer even when the model asks
-for it with `confirmed=true`.
+<img src="docs/assets/demo.svg" alt="steward demo output: identity fused as confident, three tool calls allowed, an unlock refused by policy" width="880">
 
-Then `steward doctor` tells you exactly which of the five links (model, Hermes,
-hub, browser, daemon) is still missing, and
-[docs/QUICKSTART.md](docs/QUICKSTART.md) closes them one at a time.
+It simulates two identity signals, prints the fused decision with the evidence that
+produced it, then runs four tool calls against a fake hub — three succeed, and
+`home.lock.unlock` is refused by the policy layer *even when the model asks for it
+with `confirmed=true`*.
 
-## What it actually does
+Then `steward doctor` tells you exactly which of the five links — model, Hermes,
+hub, browser, daemon — is still missing, and [docs/QUICKSTART.md](docs/QUICKSTART.md)
+closes them one at a time.
+
+## How it fits together
+
+<img src="docs/assets/architecture.svg" alt="Steward architecture: identity signals fuse into one decision, the policy engine decides, three MCP servers act, one Hermes profile per person" width="880">
+
+| Layer | What it owns | Why it is separate |
+|---|---|---|
+| **Identity service** | signals → one explainable "who is here" verdict | a chat transcript is the wrong place for biometric evidence |
+| **Policy engine** | allow / confirm / deny, in code | prompts are persuadable; a module is not |
+| **Three MCP servers** | Home Assistant, browser profiles, accounts | the model gets tools, not credentials |
+| **One Hermes profile per person** | memory, `SOUL.md`, sessions, gateway | real separation instead of "the model pretends to be Arjun" |
+
+## What it can do
 
 | Tool | Example request | Guardrail |
 |---|---|---|
@@ -76,31 +73,34 @@ hub, browser, daemon) is still missing, and
 | `open_url_as` | "open my YouTube" | needs confident identity |
 | `open_service_as` | "open Priya's Spotify" | medium risk |
 | `open_app` | "launch Figma" | app must be in that person's list |
-| `list_accounts` | "which Google account is this?" | returns labels, never tokens |
+| `list_accounts` | "which Google account is this?" | labels only, never tokens |
 | `confirm_person` | "it's me" | explicit signal, still logged |
 
+## What it refuses
+
 Refused at *any* confidence: unlocking a door, disarming an alarm, disabling a
-camera, moving money, sending a message as someone else, running a shell
-command. That list is `IMMUTABLE_DENY` in
+camera, moving money, sending a message as someone else, running a shell command.
+That list is `IMMUTABLE_DENY` in
 [`src/steward/policy/engine.py`](src/steward/policy/engine.py) — code, not a
 prompt, not a config file the customer can empty.
 
-## Why this shape
+<img src="docs/assets/risk-matrix.svg" alt="Risk matrix: every action Steward can perform, classified low to critical, with the hard-denied ones marked" width="880">
 
-* **Identity is a service, not a prompt.** A model cannot be trusted to remember
-  who is talking, and a chat transcript is the wrong place for biometric
-  evidence. Steward fuses signals *outside* the LLM and hands it one explainable
-  verdict. Behaviour-only evidence is hard-capped so habit can never unlock an
-  account.
-* **One Hermes profile per person.** A Hermes profile is a separate
-  `HERMES_HOME`: its own config, `.env`, `SOUL.md`, memory, sessions and gateway
-  state. Mapping a person → profile gives real separation instead of "the model
-  pretends to be Arjun".
-* **The browser is the account.** YouTube, Gmail and Netflix have no "switch
-  user" API worth trusting. One dedicated Chrome/Edge `--user-data-dir` per
-  person means the right account is already signed in — no cookie scraping, no
-  stored passwords.
-* **Guardrails are code.** Prompts are persuadable; a policy module is not.
+Every attempt — allowed, refused or failed — becomes an audit row with the reason.
+The matrix above is generated from the same table the daemon enforces
+(`python tools/make_figures.py`), so it cannot drift from the code.
+
+## How identity actually works
+
+Signals are fused with log-odds, decayed by age, normalised against the strongest
+rival — and then a separate rule caps evidence that is not strong enough to justify
+an account switch. Behaviour alone can rank people; it can never declare one.
+
+<img src="docs/assets/fusion.svg" alt="Left: evidence decays by half every 90 seconds. Right: confidence rises with the margin over the runner-up; the confident zone starts at 1.5 log-odds" width="880">
+
+Both curves are computed from [`src/steward/identity/fusion.py`](src/steward/identity/fusion.py)
+with the shipped defaults (90 s half-life, confident floor 2.0, margin 1.5).
+The full maths, signal weights and privacy notes are in [docs/IDENTITY.md](docs/IDENTITY.md).
 
 ## Requirements
 
@@ -109,13 +109,13 @@ prompt, not a config file the customer can empty.
 | Python 3.10+ | Steward | 3.12 recommended |
 | [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/installation) | the agent loop | MIT, one-line installer |
 | A model | reasoning | local **or** cloud — [docs/SETUP-LLM.md](docs/SETUP-LLM.md) |
-| Home Assistant | devices | optional; the demo and desktop tools work without it |
+| Home Assistant | devices | optional; demo and desktop tools work without it |
 | Chrome or Edge | account switching | one isolated profile per person |
 
 ## Install (30 minutes, once)
 
-Five steps, each with its own guide. Do them in order; do not skip step 1's
-"one clean chat" check.
+Five steps, each with its own guide and a checkpoint. Do them in order; do not skip
+step 1's "one clean chat" check.
 
 | # | Step | Guide | Verify with |
 |---|---|---|---|
@@ -127,9 +127,15 @@ Five steps, each with its own guide. Do them in order; do not skip step 1's
 
 The whole customer-facing configuration is one file (`steward.yaml`) plus one
 secret (`STEWARD_TOKEN`, generated for you). `steward init` writes the Hermes
-profiles, `SOUL.md` per person, the MCP server registrations, the native plugin
-and the per-profile `.env` files — idempotently, without overwriting keys it
-does not own.
+profiles, `SOUL.md` per person, the MCP server registrations, the native plugin and
+the per-profile `.env` files — idempotently, without overwriting keys it does not
+own.
+
+```bash
+cp .env.example .env      # every variable Steward reads, documented
+steward init              # guided: model, hub, profiles, MCP wiring
+steward doctor            # the honest gate: PASS/FAIL per link
+```
 
 ## Choose your model
 
@@ -141,9 +147,14 @@ does not own.
 | Quality | good at 8 GB, close at 24 GB | strongest |
 | Offline | yes | no |
 
-`steward llm --provider ollama` and `steward llm --provider openrouter` switch
-every profile in one command, so the choice is not a one-way door. Hardware
-tiers, model picks per VRAM and context-length traps are in
+Switching later is one command, in either direction:
+
+```bash
+steward llm --provider ollama --model qwen3:8b
+steward llm --provider openrouter --model anthropic/claude-sonnet-4.5
+```
+
+Hardware tiers, model picks per VRAM and the context-length trap are in
 [docs/SETUP-LLM.md](docs/SETUP-LLM.md).
 
 ## Repository map
@@ -169,6 +180,7 @@ src/steward/
     profiles.py        per-person profile generator (config, SOUL, .env, plugin)
     plugin/            native Hermes plugin (tools + hooks)
 docs/                  quickstart, per-layer setup guides, demo, operations, design
+docs/assets/           the figures above, generated by tools/make_figures.py
 examples/              copy-paste configs: Ollama, OpenRouter, HA compose, systemd
 tests/                 fusion, policy, adapters, config, actions, server, hermes
 ```
@@ -177,21 +189,25 @@ tests/                 fusion, policy, adapters, config, actions, server, hermes
 
 Verified in this repository's test suite and manual runs:
 
-* 96 tests pass; `ruff check src tests` is clean; `python -m build --wheel`
-  produces a wheel that contains the plugin, MCP modules and the example site.
-* `steward demo`, `steward simulate`, `steward act --dry-run` run with no
-  network.
+* **101 tests pass**; `ruff check src tests tools` is clean; `python -m build --wheel`
+  produces a wheel containing the plugin, the MCP modules and the example site.
+* `python tools/smoke.py` passes all 13 checks: real daemon over HTTP (auth,
+  ingest, a refusal, the audit trail) and all three MCP servers over stdio.
+* A **fresh clone of the default branch** installs, passes the suite and runs
+  `steward demo` before any configuration exists — that path is a CI job.
+* `steward demo`, `steward simulate`, `steward act --dry-run` run with no network.
 * The daemon answers `/healthz` and `/v1/identity`; `/v1/identity` returns 401
-  without the bearer token.
-* All three MCP servers start over stdio and exit 0.
+  without the bearer token, and applies the documented audit retention on start.
+* All three MCP servers start over stdio and exit 0, and answer `tools/list`.
 * `steward init` writes valid Hermes profiles, plugin and MCP blocks (asserted by
   `tests/test_hermes.py`).
 
 **Not verified here, because the hardware was not available:** a live Hermes
 install, a real Home Assistant instance, the ~2 GB voice extras, and an actual
-browser profile switch. Those paths are covered by unit tests against doubles
-and by `steward doctor`, which is the honest gate to run on the target machine.
-See [docs/RESEARCH.md](docs/RESEARCH.md) for what breaks in the field.
+browser profile switch. Those paths are covered by unit tests against doubles and
+by `steward doctor`, which is the honest gate to run on the target machine. See
+[docs/RESEARCH.md](docs/RESEARCH.md) for what breaks in the field, and
+[docs/MAINTAINING.md](docs/MAINTAINING.md) for how this repository is kept honest.
 
 ## Documentation
 
@@ -209,6 +225,7 @@ Start at [docs/README.md](docs/README.md) — a one-screen index of every guide.
 | [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) | symptom → cause → fix, by layer |
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | components, data flow, why each boundary exists |
 | [IDENTITY](docs/IDENTITY.md) | signal weights, fusion maths, thresholds, privacy |
+| [HERMES-INTEGRATION](docs/HERMES-INTEGRATION.md) | exact `mcp_servers` YAML, profiles, plugin, hooks |
 | [SECURITY](docs/SECURITY.md) | threat model, guardrails, data handling |
 | [RESEARCH](docs/RESEARCH.md) | what exists today and what actually breaks |
 | [COMMERCIAL](docs/COMMERCIAL.md) | packaging, pricing, licensing, white-label |

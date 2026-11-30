@@ -163,7 +163,28 @@ Every refusal is an audit row with a reason. Ask for the row, not a screenshot.
       release. If not, say so in the release notes: the honest status section in
       the README is more valuable than an implied guarantee.
 
-## 10. Where things live
+## 10. Figures
+
+The diagrams in the README and in `IDENTITY.md`, `ARCHITECTURE.md` and
+`SECURITY.md` are generated, not drawn:
+
+```bash
+python tools/make_figures.py
+```
+
+| Figure | Source of truth |
+|---|---|
+| `docs/assets/architecture.svg` | the shipped components, in request order |
+| `docs/assets/fusion.svg` | `identity/fusion.py`, imported and plotted |
+| `docs/assets/risk-matrix.svg` | `RISK_TABLE` in `policy/engine.py`, counted |
+| `docs/assets/demo.svg` | the real stdout of `steward demo` |
+
+Change a weight, a threshold or a risk class and the figures change with it. CI
+re-runs the generator and fails if `docs/assets` is stale, so the README cannot
+quietly become a lie. Plain SVG keeps them crisp at any zoom and reviewable in a
+diff; no image tooling is needed on a contributor's machine.
+
+## 11. Where things live
 
 | Change | File |
 |---|---|
@@ -172,3 +193,4 @@ Every refusal is an audit row with a reason. Ask for the row, not a screenshot.
 | config surface a customer edits | `src/steward/config.py`, `steward.example.yaml` |
 | what `steward init` writes | `src/steward/hermes/profiles.py` |
 | a customer-facing guide | `docs/SETUP-*.md`, linked from `docs/README.md` |
+| a README diagram | `tools/make_figures.py` → `docs/assets/` (never hand-edit the SVG) |

@@ -15,6 +15,8 @@ Three rules follow from that and are enforced in code:
 3. Account/profile switching requires a **strong** signal
    (`voice`, `face`, `explicit`), not a plausible one.
 
+<img src="assets/fusion.svg" alt="Evidence decays by half every 90 seconds; confidence rises with the margin over the runner-up" width="880">
+
 ---
 
 ## Signals

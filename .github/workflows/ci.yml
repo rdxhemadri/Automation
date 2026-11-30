@@ -36,7 +36,7 @@ jobs:
           python -m pip install -e ".[dev]"
 
       - name: Lint
-        run: python -m ruff check src tests
+        run: python -m ruff check src tests tools
 
       - name: Tests
         run: python -m pytest -q
@@ -48,6 +48,13 @@ jobs:
 
       - name: Doctor smoke
         run: steward doctor --config steward.example.yaml
+
+      - name: Figures match the code
+        if: matrix.python-version == '3.12'
+        run: |
+          python tools/make_figures.py
+          git diff --exit-code -- docs/assets \
+            || (echo "::error::docs/assets is stale - run 'python tools/make_figures.py' and commit the result" && exit 1)
 
       - name: Build wheel
         run: |
