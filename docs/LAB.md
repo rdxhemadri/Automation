@@ -18,8 +18,11 @@ Everything below runs from this repository with no accounts and no paid tiers.
 ## Option A — GitHub Actions (free, minutes)
 
 `.github/workflows/integration.yml` runs on GitHub's free `ubuntu-24.04` runner:
-**4 vCPU, 16 GB RAM, 14 GB SSD**, 2000 free minutes a month on a private repo,
-unlimited on a public one.
+**4 vCPU, 16 GB RAM, 14 GB SSD**. The allowance is **$12 of compute a month on
+GitHub Free** (since 28 October 2026 it is billed as money, not minutes: about
+2,000 Linux minutes at $0.006/min, 3,000 on Pro) — a run here costs roughly 8–10
+minutes, so ~200 runs a month. Standard runners on a **public** repository are
+free and unlimited, which is the cheapest way to keep this green.
 
 It starts Home Assistant and Ollama in containers, bootstraps the hub without a
 browser, installs Chrome, runs the real-stack suite under Xvfb, then load-tests
