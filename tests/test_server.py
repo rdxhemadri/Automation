@@ -69,6 +69,25 @@ def test_people_listing_hides_nothing_sensitive(client):
     ids = {p["id"] for p in payload["people"]}
     assert {"arjun", "priya", "guest"} <= ids
     assert all("devices" not in p for p in payload["people"])
+    # Account labels are PII; the list is a directory, not a contacts export.
+    assert all("accounts" not in p for p in payload["people"])
+
+
+def test_account_labels_are_only_visible_to_the_identified_person(client):
+    client.post("/v1/identity/confirm", headers=AUTH, json={"person_id": "arjun"})
+
+    mine = client.get("/v1/people?person=self", headers=AUTH).json()["person"]
+    assert mine["id"] == "arjun"
+    assert mine["accounts"]["youtube"] == "arjun@example.com"
+
+    other = client.get("/v1/people?person=priya", headers=AUTH).json()["person"]
+    assert other["accounts"]["youtube"] == "hidden"
+    assert set(other["accounts"]) == {"youtube"}
+
+
+def test_nobody_identified_means_no_account_labels(client):
+    payload = client.get("/v1/people?person=arjun", headers=AUTH).json()["person"]
+    assert payload["accounts"]["youtube"] == "hidden"
 
 
 def test_action_route_reports_policy_refusal(client):

@@ -27,6 +27,10 @@ as ASCII art.
 * `steward/hermes/plugin/tools.py` used `urllib.parse.quote` without importing
   `urllib.parse`; it worked only because `urllib.request` imports it as a side
   effect.
+* **`/v1/people` exposed every person's account labels to any caller with the
+  token.** Labels are now returned only for the identified person; for everyone
+  else the keys come back as `hidden`, which is all an agent needs to pick a
+  profile. `person_profile` defaults to `self`.
 * Removed `policy.confirmation_token`, which looked like a feature and was never
   redeemable. Confirmation is the `confirmed` flag from a human surface, as
   `SECURITY.md` already states.

@@ -174,19 +174,29 @@ def create_app(config: Config | None = None, db_path: str | None = None) -> Fast
             ids = set(service.enrolled(enrolled))
             return {"ok": True, "enrolled": sorted(ids)}
         if person:
-            target = cfg.people.get(person)
+            identified = service.current().person
+            wanted = identified if person == "self" else person
+            target = cfg.people.get(wanted) if wanted else None
             if not target:
                 raise HTTPException(404, f"unknown person: {person}")
+            # Account labels are PII. Only the person Steward has identified may
+            # see theirs; for anyone else the keys are enough to pick a profile,
+            # which is all an agent needs to switch.
+            accounts = (
+                dict(target.accounts)
+                if target.id == identified
+                else {key: "hidden" for key in target.accounts}
+            )
             return {"ok": True, "person": {
                 "id": target.id, "name": target.name, "role": target.role,
                 "hermes_profile": target.profile,
                 "browser_profiles": target.browser_profiles,
-                "apps": list(target.apps), "accounts": target.accounts,
+                "apps": list(target.apps), "accounts": accounts,
                 "quiet_hours": target.quiet_hours,
             }}
         return {"ok": True, "people": [
             {"id": p.id, "name": p.name, "role": p.role, "apps": list(p.apps),
-             "accounts": p.accounts, "hermes_profile": p.profile}
+             "hermes_profile": p.profile}
             for p in cfg.people.values()
         ]}
 

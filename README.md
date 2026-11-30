@@ -189,7 +189,7 @@ tests/                 fusion, policy, adapters, config, actions, server, hermes
 
 Verified in this repository's test suite and manual runs:
 
-* **101 tests pass**; `ruff check src tests tools` is clean; `python -m build --wheel`
+* **103 tests pass**; `ruff check src tests tools` is clean; `python -m build --wheel`
   produces a wheel containing the plugin, the MCP modules and the example site.
 * `python tools/smoke.py` passes all 13 checks: real daemon over HTTP (auth,
   ingest, a refusal, the audit trail) and all three MCP servers over stdio.
