@@ -1,0 +1,10 @@
+name: steward
+version: "0.1.0"
+description: "Identity-aware tools and safety hooks for Steward sites."
+provides_tools:
+  - steward_who
+  - steward_act
+  - steward_person
+provides_hooks:
+  - pre_tool_call
+  - post_tool_call

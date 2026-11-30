@@ -1,0 +1,23 @@
+# ~/.config/systemd/user/steward.service
+#
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now steward
+#   journalctl --user -u steward -f
+#   loginctl enable-linger "$USER"     # survive logout
+#
+# %h is the user's home directory. Adjust WorkingDirectory if the checkout
+# lives elsewhere.
+
+[Unit]
+Description=Steward identity daemon
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/steward
+EnvironmentFile=%h/steward/.env
+ExecStart=%h/steward/.venv/bin/steward run
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

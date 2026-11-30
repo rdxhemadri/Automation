@@ -1,0 +1,27 @@
+# Home Assistant Container for a Linux server or NAS.
+# Windows/macOS: use Home Assistant OS in a VM instead — Docker Desktop cannot
+# give a container host networking, and device discovery breaks without it.
+#
+#   mkdir -p ~/homeassistant && cd ~/homeassistant
+#   # save this file as compose.yaml
+#   docker compose up -d
+#   # then open http://<host-ip>:8123 and finish onboarding
+
+services:
+  homeassistant:
+    container_name: homeassistant
+    image: ghcr.io/home-assistant/home-assistant:stable
+    volumes:
+      - ./config:/config
+      - /etc/localtime:/etc/localtime:ro
+      - /run/dbus:/run/dbus:ro
+    environment:
+      - TZ=Etc/UTC            # change to your timezone
+    restart: unless-stopped
+    # Official example. Needed for USB radios and LAN discovery; drop it and
+    # pass only `devices:` if you do not use a Zigbee/Z-Wave stick.
+    privileged: true
+    # Required for mDNS/UPnP discovery. This binds 8123 on every interface:
+    # keep it on a trusted LAN and never port-forward it.
+    network_mode: host
+    stop_grace_period: 60s

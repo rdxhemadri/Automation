@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "steward-agent"
+version = "0.2.0"
+description = "Identity-aware automation agent for homes and offices, running on the Hermes agent harness."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Steward" }]
+keywords = ["agent", "hermes", "automation", "home-assistant", "mcp", "identity"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Home Automation",
+]
+dependencies = [
+  "httpx>=0.27",
+  "PyYAML>=6.0",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "mcp>=1.2",
+]
+
+[project.optional-dependencies]
+voice = [
+  "numpy>=1.26",
+  "soundfile>=0.12",
+  "torch>=2.2",
+  "torchaudio>=2.2",
+  "speechbrain>=1.0",
+]
+face = [
+  "numpy>=1.26",
+  "onnxruntime>=1.17",
+  "insightface>=0.7.3",
+  "opencv-python>=4.9",
+]
+dev = ["pytest>=8.0", "ruff>=0.4"]
+
+[project.scripts]
+steward = "steward.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/steward"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

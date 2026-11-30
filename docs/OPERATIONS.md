@@ -1,0 +1,232 @@
+# Operations
+
+Everything here assumes `steward doctor` passes and `hermes chat` works. The
+daemon and Hermes are two processes; both must survive a reboot for the install
+to feel like a product.
+
+---
+
+## 1. Run as a service
+
+### Windows — Task Scheduler
+
+Run once, in an **Administrator** PowerShell (creates a task, does not need a
+service account):
+
+```powershell
+$action  = New-ScheduledTaskAction -Execute "C:\steward\.venv\Scripts\steward.exe" `
+           -Argument "run" -WorkingDirectory "C:\steward"
+$trigger = New-ScheduledTaskTrigger -AtLogOn
+$set     = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
+           -StartWhenAvailable
+Register-ScheduledTask -TaskName "Steward" -Action $action -Trigger $trigger -Settings $set
+```
+
+Or with `schtasks`:
+
+```
+schtasks /create /tn Steward /tr "C:\steward\.venv\Scripts\steward.exe run" /sc onlogon /rl limited
+```
+
+Hermes gateway, if you use it: `hermes gateway install` registers its own task.
+
+Check: `Get-ScheduledTask Steward | Get-ScheduledTaskInfo`; logs in
+`Event Viewer → Task Scheduler`.
+
+### Linux — systemd (user unit)
+
+`~/.config/systemd/user/steward.service`:
+
+```ini
+[Unit]
+Description=Steward identity daemon
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/steward
+EnvironmentFile=%h/steward/.env
+ExecStart=%h/steward/.venv/bin/steward run
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+```
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now steward
+systemctl --user status steward
+journalctl --user -u steward -f
+loginctl enable-linger "$USER"     # keep it running without a login session
+```
+
+Copy: [`examples/systemd/steward.service`](../examples/systemd/steward.service)
+
+### macOS — launchd
+
+`~/Library/LaunchAgents/com.steward.daemon.plist`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.steward.daemon</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/you/steward/.venv/bin/steward</string>
+    <string>run</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/you/steward</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/Users/you/steward/var/steward.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/steward/var/steward.err.log</string>
+</dict></plist>
+```
+
+```bash
+launchctl load ~/Library/LaunchAgents/com.steward.daemon.plist
+launchctl list | grep steward
+```
+
+### Docker (control plane only)
+
+```bash
+docker compose up -d
+docker compose logs -f steward
+```
+
+The image runs the daemon. It cannot drive a GUI — no desktop session, no
+browsers. Use it for an always-on home/office hub on a server, and run Hermes on
+the desktop machine whose screen people use, with the MCP block pointing at
+`http://<server>:8790` (see [HERMES-INTEGRATION.md](HERMES-INTEGRATION.md) for
+`STEWARD_URL`). Change the bind to `0.0.0.0` inside the container and publish
+`127.0.0.1:8790:8790` only if Hermes is on the same host.
+
+---
+
+## 2. Health
+
+```bash
+curl -s http://127.0.0.1:8790/healthz
+curl -s -H "Authorization: Bearer $STEWARD_TOKEN" http://127.0.0.1:8790/v1/identity
+steward doctor
+```
+
+`/healthz` is deliberately unauthenticated (it returns no data); every `/v1/*`
+route needs the bearer token and returns `401` without it. That is the check to
+script in a monitor.
+
+What to watch:
+
+| Signal | Meaning |
+|---|---|
+| `doctor` → `daemon` FAIL | process down, wrong port, or token mismatch |
+| `doctor` → `model endpoint` FAIL | local server stopped (Ollama/LM Studio) |
+| `doctor` → `mcp wired` FAIL | Hermes config was rewritten (upgrade) → `steward init` |
+| actions returning "cannot reach Steward" | same as daemon down, from the agent's side |
+
+Resource footprint: the daemon is a FastAPI process with SQLite, typically well
+under 150 MB. Voice adds ~600 MB when the speaker model is loaded; it is lazy, so
+a text-only install never pays it.
+
+---
+
+## 3. Backup and restore
+
+Back up four things, in this order:
+
+| What | Where | Contains |
+|---|---|---|
+| `var/steward.db` | project | signals, decisions, audit, **voice embeddings** |
+| `steward.yaml` | project | people, policy, scenes |
+| `.env` | project | daemon token, HA token, model choice |
+| `~/.hermes/` | home | profiles, `SOUL.md`, memories, sessions, keys, plugin |
+
+```bash
+# stop the daemon first so SQLite is idle
+tar czf steward-backup-$(date +%F).tgz steward.yaml .env var/steward.db ~/.hermes
+```
+
+Restore: extract over a fresh install, `pip install -e .`, `steward init`
+(re-wires the MCP block into the restored profiles), `steward run`.
+
+The database is WAL mode; copying `steward.db` without `steward.db-wal` while the
+daemon runs can lose the last few transactions. Stop the daemon, or use
+`sqlite3 var/steward.db ".backup 'backup.db'"`.
+
+---
+
+## 4. Upgrades
+
+```bash
+# Steward
+git pull
+pip install -e .
+steward init          # re-apply MCP blocks, keep the model
+steward doctor
+
+# Hermes (once per machine)
+hermes update
+```
+
+Schema changes are additive (`CREATE TABLE IF NOT EXISTS`), so 0.x needs no
+migration step. If a Hermes upgrade rewrites `config.yaml`, `steward init` merges
+the MCP block back without touching the model.
+
+After any upgrade, run the two checks that catch 90 % of breakage:
+
+```bash
+steward doctor
+hermes chat  →  "who's here?"
+```
+
+---
+
+## 5. Routine changes
+
+**Rotate the daemon token**
+
+```bash
+# remove the line, then regenerate and re-sync every profile
+sed -i '/^STEWARD_TOKEN=/d' .env      # Windows: edit .env by hand
+steward init
+# restart the daemon and any running Hermes session
+```
+
+**Change the model** — `steward llm --provider <name> --model <id>`, then
+`steward doctor`. Running chats keep the old endpoint until restarted.
+
+**Add a person** — edit `people:`, run `steward init`, restart the daemon. Their
+profile, `SOUL.md` and browser data dir appear; nothing else changes.
+
+**Remove a person** — delete their entry, run `steward init`, then delete
+`~/.hermes/profiles/<id>` and `var/browser-profiles/<id>`. Their audit rows stay
+(they are the record of what happened) — prune by date if policy requires it.
+
+**Quiet hours** — `policy.quiet_hours` in `steward.yaml`; local time from
+`site.timezone`. Outside them only safety-critical actions run.
+
+---
+
+## 6. Audit and privacy
+
+```bash
+sqlite3 var/steward.db "select at, person, action, risk, outcome from audit order by id desc limit 20;"
+sqlite3 var/steward.db "select at, person, decision, confidence from decisions order by id desc limit 20;"
+```
+
+`policy.audit_retention_days` (default 90) is the documented retention window;
+prune with a cron job if you need it enforced:
+
+```sql
+DELETE FROM audit WHERE at < strftime('%s','now') - 90*86400;
+DELETE FROM signals WHERE at < strftime('%s','now') - 86400;
+```
+
+Biometric deletion: `DELETE FROM enrollments WHERE person_id = 'arjun';` — that
+row is the only copy of the voice print. Raw audio is never stored.
+
+There is no telemetry, no phone-home and no licence check in this build. Say that
+plainly to clients; it is a selling point and it is true (see `docs/SECURITY.md`).
