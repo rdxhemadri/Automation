@@ -28,7 +28,7 @@ dependencies = [
 voice = [
   "numpy>=1.26",
   "soundfile>=0.12",
-  "torch>=2.2",
+  "torch>=2.14.1",
   "torchaudio>=2.2",
   "speechbrain>=1.0",
 ]
