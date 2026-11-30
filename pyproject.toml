@@ -27,7 +27,7 @@ dependencies = [
 [project.optional-dependencies]
 voice = [
   "numpy>=1.26",
-  "soundfile>=0.12",
+  "soundfile>=0.14.0",
   "torch>=2.2",
   "torchaudio>=2.2",
   "speechbrain>=1.0",
