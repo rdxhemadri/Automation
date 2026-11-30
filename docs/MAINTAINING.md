@@ -29,6 +29,22 @@ Run the same thing locally before pushing:
 make test && make lint
 ```
 
+### The suite that uses real hardware
+
+`.github/workflows/integration.yml` runs on demand and weekly. It starts Home
+Assistant and Ollama in containers, bootstraps the hub without a browser, runs
+`tests/integration` under Xvfb with a real Chrome, and load-tests the daemon. It
+is the answer to "the unit tests use doubles, so how do you know?" — see
+[LAB.md](LAB.md). It is not part of the required status checks:
+
+* it takes ~10 minutes,
+* it downloads gigabytes,
+* and a red build there usually means upstream moved (a new Home Assistant
+  release, a changed demo entity), not that a pull request broke something.
+
+When it goes red, check whether the failure is pinned to a Home Assistant image
+tag before blaming the code.
+
 ## 2. Protect the branch
 
 On `Settings → Branches → main`:

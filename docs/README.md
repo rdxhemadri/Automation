@@ -19,6 +19,7 @@ step. If a check fails, stop — the next guide assumes the previous one passed.
 | understand the design before trusting it | [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md) | 20 min |
 | sell or price it | [COMMERCIAL.md](COMMERCIAL.md) | 15 min |
 | maintain or release it | [MAINTAINING.md](MAINTAINING.md) | 10 min |
+| prove it on real hardware, for free | [LAB.md](LAB.md) | 20 min |
 
 ## Mental model in six lines
 
@@ -53,6 +54,7 @@ person speaks
 | [ROADMAP.md](ROADMAP.md) | what is next, and what is deliberately out of scope |
 | [COMMERCIAL.md](COMMERCIAL.md) | packages, pricing anchors, onboarding checklist, consent template |
 | [MAINTAINING.md](MAINTAINING.md) | CI, releases, dependency updates, support policy |
+| [LAB.md](LAB.md) | free cloud labs: real Home Assistant, real model, real browser, load test |
 
 ## Conventions used in the guides
 

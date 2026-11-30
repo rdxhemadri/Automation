@@ -24,6 +24,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from tools.mcp_client import MCPError, mcp_session
+
 EXAMPLE = ROOT / "steward.example.yaml"
 TOKEN = "smoke-token"
 MCP_SERVERS = ("steward.mcp.identity", "steward.mcp.home", "steward.mcp.desktop")
@@ -155,79 +159,15 @@ def daemon_checks(port: int, workdir: Path) -> None:
 
 def mcp_checks() -> None:
     for module in MCP_SERVERS:
-        tools = _mcp_tool_list(module)
+        try:
+            with mcp_session(module, env={"STEWARD_TOKEN": TOKEN}) as session:
+                tools = session.tools()
+        except MCPError as exc:
+            check(f"{module} lists tools", False, str(exc)[:120])
+            continue
         check(f"{module} lists tools", bool(tools),
-              f"{len(tools)} tools: {', '.join(t for t in tools if t)[:70]}"
-              if tools else "no tools/list response")
-
-
-def _mcp_tool_list(module: str, timeout: float = 30.0) -> list[str]:
-    """Speak just enough MCP to ask a stdio server what it can do.
-
-    stdin stays open between messages on purpose: a server that sees EOF while
-    a response is still being written can exit first, which turns a healthy
-    server into a flaky failure. This is how a real client behaves.
-    """
-    import select
-
-    process = subprocess.Popen(
-        [sys.executable, "-m", module],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        cwd=str(ROOT),
-        env={**os.environ, "STEWARD_TOKEN": TOKEN},
-    )
-
-    def send(message: dict) -> None:
-        assert process.stdin is not None
-        process.stdin.write((json.dumps(message) + "\n").encode())
-        process.stdin.flush()
-
-    def read_message(deadline: float) -> dict | None:
-        assert process.stdout is not None
-        while time.time() < deadline:
-            ready, _, _ = select.select([process.stdout], [], [], max(0.0, deadline - time.time()))
-            if not ready:
-                return None
-            line = process.stdout.readline()
-            if not line:
-                return None
-            line = line.strip()
-            if line.startswith(b"{"):
-                try:
-                    return json.loads(line)
-                except ValueError:
-                    continue
-        return None
-
-    try:
-        send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2024-11-05",
-            "capabilities": {},
-            "clientInfo": {"name": "steward-smoke", "version": "1"},
-        }})
-        if read_message(time.time() + timeout) is None:
-            return []
-        send({"jsonrpc": "2.0", "method": "notifications/initialized"})
-        send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
-        deadline = time.time() + timeout
-        while True:
-            response = read_message(deadline)
-            if response is None:
-                return []
-            if response.get("id") == 2:
-                tools = (response.get("result") or {}).get("tools") or []
-                return [str(tool.get("name")) for tool in tools if tool.get("name")]
-    finally:
-        try:
-            process.stdin.close()  # type: ignore[union-attr]
-        except (OSError, AttributeError):
-            pass
-        try:
-            process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            process.kill()
+              f"{len(tools)} tools: {', '.join(tools)[:70]}" if tools
+              else "no tools/list response")
 
 
 def main() -> int:

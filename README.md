@@ -230,6 +230,7 @@ Start at [docs/README.md](docs/README.md) — a one-screen index of every guide.
 | [RESEARCH](docs/RESEARCH.md) | what exists today and what actually breaks |
 | [COMMERCIAL](docs/COMMERCIAL.md) | packaging, pricing, licensing, white-label |
 | [MAINTAINING](docs/MAINTAINING.md) | CI, releases, dependency updates, support policy |
+| [LAB](docs/LAB.md) | test it on real hardware for free: Actions, Oracle VM, Colab |
 
 ## License
 

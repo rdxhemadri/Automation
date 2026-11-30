@@ -159,13 +159,19 @@ def launch(
             f"{app} not found. Install it, or set browser_profiles.{app} to a "
             "browser that exists on this machine."
         )
+    # Escape hatch for containers and CI images, where Chrome's own sandbox
+    # cannot start (no user namespaces). Never needed on a customer's desktop.
+    extra_args: tuple[str, ...] = ()
+    if os.environ.get("STEWARD_BROWSER_NO_SANDBOX") == "1":
+        extra_args = ("--no-sandbox", "--disable-dev-shm-usage")
     # `root` is where Steward keeps its isolated profiles (var/browser-profiles).
     user_data = profile_dir(profiles_root or root, person_id, app)
     if not dry_run:
         # A dry run must leave nothing behind, not even an empty profile dir.
         user_data.mkdir(parents=True, exist_ok=True)
     command = build_launch_command(
-        binary, user_data, url=url, profile_directory=profile_directory
+        binary, user_data, url=url, profile_directory=profile_directory,
+        extra_args=extra_args,
     )
     if dry_run:
         return LaunchResult(person_id, app, url or "", command, str(user_data))

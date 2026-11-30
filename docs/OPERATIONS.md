@@ -131,6 +131,27 @@ Resource footprint: the daemon is a FastAPI process with SQLite, typically well
 under 150 MB. Voice adds ~600 MB when the speaker model is loaded; it is lazy, so
 a text-only install never pays it.
 
+### Measured capacity
+
+Numbers from the load test in [LAB.md](LAB.md) (`scripts/stress.py`), on a
+16-core machine, 24 concurrent clients, a mixed read/write workload:
+
+| Load | Throughput | p50 / p95 / p99 | Errors |
+|---|---|---|---|
+| 1,600 requests, 16 clients | 257 req/s | 51 / 87 / 107 ms | 0 |
+| 2,400 requests, 24 clients (CI gate) | — | p95 under 400 ms required | 0 |
+
+A household generates a few requests a minute. The daemon is not the bottleneck
+at any realistic size; if p95 climbs, look for a second process holding the
+SQLite write lock rather than adding hardware.
+
+Run it yourself before a site visit:
+
+```bash
+python scripts/stress.py --base-url http://127.0.0.1:8790 \
+  --token "$STEWARD_TOKEN" --concurrency 24 --requests 2400
+```
+
 ---
 
 ## 3. Backup and restore

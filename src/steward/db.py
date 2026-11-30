@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -68,17 +69,95 @@ CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
 """
 
 
-def connect(db_path: str | Path) -> sqlite3.Connection:
+class Rows:
+    """The result of one statement, already fetched.
+
+    Fetching immediately is what makes a shared connection safe: no cursor is
+    left holding the connection after the lock is released.
+    """
+
+    def __init__(self, rows: list[sqlite3.Row], rowcount: int) -> None:
+        self._rows = rows
+        self.rowcount = rowcount
+
+    def fetchall(self) -> list[sqlite3.Row]:
+        return list(self._rows)
+
+    def fetchone(self) -> sqlite3.Row | None:
+        return self._rows[0] if self._rows else None
+
+    def __iter__(self):
+        return iter(self._rows)
+
+    def __len__(self) -> int:
+        return len(self._rows)
+
+
+class Connection:
+    """A sqlite3 connection that can be shared between threads.
+
+    The daemon serves requests from FastAPI's threadpool while background
+    threads ingest signals, so several threads touch one connection. sqlite3
+    objects are not thread-safe, and ``check_same_thread=False`` only silences
+    Python's check: concurrent statements raise ``InterfaceError: bad parameter
+    or other API misuse`` (measured: 2.7% of requests at 16 concurrent clients
+    before this lock existed). Every statement therefore takes a lock, and rows
+    are fetched while it is held.
+    """
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+        self._lock = threading.RLock()
+
+    def execute(self, sql: str, params: tuple | list = ()) -> Rows:
+        with self._lock:
+            cursor = self._conn.execute(sql, params)
+            return Rows(cursor.fetchall(), cursor.rowcount)
+
+    def executescript(self, script: str) -> None:
+        with self._lock:
+            self._conn.executescript(script)
+
+    def commit(self) -> None:
+        with self._lock:
+            self._conn.commit()
+
+    def rollback(self) -> None:
+        with self._lock:
+            self._conn.rollback()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def __enter__(self):
+        # Untyped on purpose: `Self` is 3.11+, and this package supports 3.10.
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> bool:
+        # Same contract as sqlite3.Connection: commit on success, roll back on
+        # an exception, never swallow it.
+        if exc_type is None:
+            self.commit()
+        else:
+            self.rollback()
+        return False
+
+
+def connect(db_path: str | Path) -> Connection:
     path = Path(db_path).expanduser()
     if path.parent and str(path.parent) not in ("", "."):
         path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    # Wait for a writer instead of raising "database is locked" when another
+    # process (the CLI, a smoke test) holds the database for a moment.
+    conn.execute("PRAGMA busy_timeout=5000")
+    return Connection(conn)
 
 
-def init_db(db_path: str | Path) -> sqlite3.Connection:
+def init_db(db_path: str | Path) -> Connection:
     conn = connect(db_path)
     conn.executescript(SCHEMA)
     conn.commit()

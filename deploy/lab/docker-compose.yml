@@ -1,0 +1,75 @@
+# A disposable lab: the real device plane, a real model server, and the real
+# desktop stack, on one machine.
+#
+#   docker compose -f deploy/lab/docker-compose.yml up -d --wait
+#   python scripts/ha_bootstrap.py            # prints HA_URL + HA_TOKEN
+#
+# Home Assistant is the genuine upstream image with the `demo:` integration, so
+# Steward talks to real REST endpoints and real entity ids, not doubles. Ollama
+# is real too (CPU), small model by default. Steward itself runs on the host,
+# because its desktop tools need a session — under Xvfb on a CI runner, or on
+# the customer's machine.
+#
+# Nothing here is exposed publicly beyond the two loopback-friendly ports.
+name: steward-lab
+
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: steward-lab-ha
+    restart: unless-stopped
+    ports:
+      # CI and the lab both reach it on loopback. Never port-forward this.
+      - "127.0.0.1:8123:8123"
+    volumes:
+      # Seeded config is read-only: the container writes its own database and
+      # onboarding state into the named volume, so a run is repeatable.
+      - ./ha-config/configuration.yaml:/config/configuration.yaml:ro
+      - ha-config:/config
+    environment:
+      TZ: Etc/UTC
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import urllib.request
+          urllib.request.urlopen("http://127.0.0.1:8123/auth/providers", timeout=5)
+      interval: 5s
+      timeout: 10s
+      retries: 40
+      start_period: 20s
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: steward-lab-ollama
+    restart: unless-stopped
+    profiles: ["llm"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 10s
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    container_name: steward-lab-ollama-pull
+    profiles: ["llm"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+    entrypoint: ["/bin/sh", "-c", "ollama pull \"$$OLLAMA_MODEL\""]
+    restart: "no"
+
+volumes:
+  ha-config:
+  ollama:

@@ -1,0 +1,188 @@
+# Test it on real hardware — for free
+
+Unit tests use doubles. This page is about the other kind of evidence: Steward
+talking to a **real** Home Assistant, a **real** model server, a **real** Chrome
+process and a **real** database, on hardware you do not own, for nothing.
+
+Everything below runs from this repository with no accounts and no paid tiers.
+
+| Layer | What "real" means in the lab | What it still does not prove |
+|---|---|---|
+| Device plane | upstream `ghcr.io/home-assistant/home-assistant` with the `demo:` integration, real REST + real service calls | Zigbee/Z-Wave radios, cloud integrations, a customer's own entity ids |
+| Model plane | real Ollama server, real `/v1/models`, real completion | that a 1.5 B model is good enough to drive the agent — that is a hardware budget decision |
+| Desktop plane | real Google Chrome processes under a real X server (Xvfb), two `--user-data-dir` profiles | Windows/macOS code paths (`quser`, PowerShell focus); a human seeing the window |
+| Whole stack | real daemon on a real port, real SQLite WAL, real MCP stdio handshake, real audit rows | microphone-liveness: no cloud service can fake a person speaking |
+
+---
+
+## Option A — GitHub Actions (free, minutes)
+
+`.github/workflows/integration.yml` runs on GitHub's free `ubuntu-24.04` runner:
+**4 vCPU, 16 GB RAM, 14 GB SSD**, 2000 free minutes a month on a private repo,
+unlimited on a public one.
+
+It starts Home Assistant and Ollama in containers, bootstraps the hub without a
+browser, installs Chrome, runs the real-stack suite under Xvfb, then load-tests
+the daemon with 24 concurrent clients.
+
+**Run it:** *Actions → Real-stack integration → Run workflow.* It also runs
+weekly so Home Assistant image drift shows up as a red build instead of a
+client complaint.
+
+```
+Real hub + real model + real browser
+  ✔ HA serves 60+ real demo entities
+  ✔ daemon reads them, and invents none
+  ✔ turning a light on through Steward changes the hub's own state
+  ✔ unlocking is refused and the lock never moves
+  ✔ two people get two Chrome profiles; both processes stay alive
+  ✔ MCP `who_is_here` answers through a real daemon
+  ✔ 2400 load-test requests, p95 under 400 ms, zero failures
+```
+
+Truncation matters: a 45-minute job cannot tell you what happens after six hours.
+
+---
+
+## Option B — Oracle Cloud Always Free (a server you keep)
+
+The only free offer that behaves like a real box: root, systemd, Docker, a public
+IP, no expiry.
+
+| Resource | Always Free allowance (November 2026) |
+|---|---|
+| Compute | 2 OCPU / 12 GB RAM, Arm Ampere A1 (`VM.Standard.A1.Flex`), 1,500 OCPU-h + 9,000 GB-h per month |
+| Storage | 200 GB block + boot, 5 volume backups |
+| Egress | 10 TB/month |
+
+Two caveats that cost people a day:
+
+* **It was cut from 4 OCPU / 24 GB in June 2026.** Guides quoting the old
+  numbers are stale; asking for more returns `LimitExceeded`, not a capacity
+  error.
+* **Capacity is scarcity, not configuration.** A1 instances fail to launch in
+  busy regions for hours or days. Retry; pick a less popular home region at
+  signup, because it is permanent.
+* Instances idle for seven days (95th-percentile CPU < 20 %, network < 20 %,
+  and on A1 memory < 20 %) can be reclaimed. The load test below is also a
+  keep-alive.
+
+```bash
+# On the VM (Ubuntu 24.04 image, Docker installed):
+sudo apt-get update && sudo apt-get install -y git python3-venv
+git clone https://github.com/rdxhemadri/Automation.git && cd Automation
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev,lab]"
+
+# 1. the real device plane + a real model server
+docker compose -f deploy/lab/docker-compose.yml --profile llm up -d --wait homeassistant ollama
+docker compose -f deploy/lab/docker-compose.yml --profile llm run --rm ollama-pull
+
+# 2. a hub token without a browser
+eval "$(python scripts/ha_bootstrap.py)"
+
+# 3. the full suite (add a display for the desktop plane)
+sudo apt-get install -y xvfb x11-utils chromium-browser
+STEWARD_INTEGRATION=1 xvfb-run -a pytest tests/integration -q -ra
+
+# 4. load
+STEWARD_TOKEN=$(grep ^STEWARD_TOKEN .env | cut -d= -f2)
+steward run --config steward.example.yaml --port 8790 &
+python scripts/stress.py --concurrency 32 --requests 6000 --max-p95 400
+```
+
+To leave it running as a service, use the unit in `examples/systemd/steward.service`
+and point `STEWARD_CONFIG` at a `steward.yaml` whose `home_assistant.url` is
+`http://127.0.0.1:8123`.
+
+---
+
+## Option C — Colab or Kaggle (free GPU, for the voice path)
+
+The voice model is the one part that needs a GPU to be pleasant and no cloud
+free tier will hold a desktop session. What a free T4 notebook *is* good for:
+
+* proving `pip install -e ".[voice]"` works and `speechbrain/spkrec-ecapa-voxceleb`
+  downloads and embeds audio on CPU/GPU;
+* measuring false-accept/false-reject on **your own** recordings, which is the
+  only number worth quoting a client;
+* running a 7–9 B model on a T4 to judge whether local quality is enough before
+  buying a GPU.
+
+```python
+!pip -q install speechbrain torch torchaudio soundfile
+from speechbrain.inference.speaker import EncoderClassifier
+model = EncoderClassifier.from_hparams(
+    source="speechbrain/spkrec-ecapa-voxceleb", savedir="/tmp/ecapa")
+# upload 3–5 clips per person, then compare cosine similarity across them
+```
+
+Free tier reality check: Colab gives a T4 with a 12-hour cap and no inbound
+ports; Kaggle gives ~30 GPU-hours a week. Neither can host Home Assistant for a
+client — use Oracle for that.
+
+---
+
+## Option D — quick checks
+
+| Need | Free option | Limit |
+|---|---|---|
+| A throwaway Docker host with a public URL | Play with Docker | 4-hour session, dies without warning |
+| A dev container with Chrome | GitHub Codespaces | 120 core-hours/month free |
+| A one-off HA instance | Home Assistant's own `demo:` in Docker locally | your machine |
+
+---
+
+## Reading the load test
+
+`scripts/stress.py` drives a mix that mirrors real use: 35 % identity reads,
+30 % signal ingest (writes), 20 % tool calls, 5 % refusals, 10 % audit/health.
+The daemon is one process with a SQLite WAL database, so the interesting
+failures are contention, not CPU.
+
+| Symptom | Meaning |
+|---|---|
+| p95 rises while p50 stays flat | a queue: SQLite writer lock or the fusion query |
+| `http_500` appears | an unhandled error — check `var/steward.db` WAL size and the daemon log |
+| error rate > 0 at low concurrency | a bug, not load: run the unit suite |
+| 2,000 req/s on a 4-core runner | healthy; the limit is well above a household |
+
+Thresholds used in CI: `p95 < 400 ms`, zero errors, at 24 concurrent clients.
+A single household generates a few requests a minute; an office with ten people
+maybe a hundred an hour. The margin is deliberate.
+
+### It found a real defect on the first run
+
+The first load test failed: **2.75 % of requests returned HTTP 500**
+(`sqlite3.InterfaceError: bad parameter or other API misuse`) and throughput was
+**22 req/s** with p95 at 1.3 s. The daemon shared one sqlite3 connection between
+FastAPI's threadpool and its background threads; `check_same_thread=False`
+silences Python's check, not the C library's. Serialising statements behind one
+lock (`db.Connection`) fixed both symptoms:
+
+| | before | after |
+|---|---|---|
+| throughput (16 clients) | 22 req/s | **257 req/s** |
+| p95 | 1,303 ms | **87 ms** |
+| HTTP 500s | 43 of 1,600 | **0** |
+
+That is the argument for this page: no unit test and no double would have found
+it, because it only exists when two threads touch the database at once.
+
+---
+
+## What no free lab can replace
+
+Three things still need the customer's own machine, and they are the three most
+likely to break:
+
+1. **A Windows or macOS desktop.** `quser` parsing, PowerShell window focus and
+   Edge profile paths only exist there.
+2. **Their browser profiles, signed in.** The isolation is proven; that Gmail is
+   actually logged in as the right person is not.
+3. **Their microphone, in their room.** Enrolment and the confidence threshold
+   are per-room numbers.
+
+`steward doctor` plus `python tools/smoke.py` on the target machine remain the
+acceptance gate. The lab tells you the code works; only the site tells you the
+installation does.

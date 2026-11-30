@@ -4,6 +4,45 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [0.2.3] — 2026-11-30
+
+A lab that tests the thing clients actually care about, and the concurrency bug
+it found on its first run.
+
+### Fixed
+
+* **The daemon lost 2.75 % of requests under concurrent load.** One sqlite3
+  connection was shared between FastAPI's threadpool and background threads;
+  `check_same_thread=False` silences Python's check, not the C library's, so
+  concurrent statements raised `InterfaceError: bad parameter or other API
+  misuse` and answered HTTP 500. Statements now take a lock and fetch inside it
+  (`db.Connection`), with `busy_timeout` for cross-process contention. Same load:
+  22 → 257 req/s, p95 1,303 → 87 ms, 43 errors → 0. A regression test hammers one
+  connection from eight threads.
+
+### Added
+
+* **`scripts/stress.py`** — stdlib load generator with a realistic request mix,
+  p50/p95/p99, error accounting and `--max-p95` thresholds. It is what found the
+  bug above.
+* **A real-stack suite** (`tests/integration/`): a genuine Home Assistant image
+  with the `demo:` house, real service calls that change real state, a refused
+  unlock checked against the hub instead of the daemon, two real Chrome profiles
+  under Xvfb, and an MCP `who_is_here` call through a real daemon. Skipped unless
+  `STEWARD_INTEGRATION=1`; never part of the default run.
+* **`deploy/lab/`** — a disposable lab: Home Assistant plus optional Ollama, one
+  command. **`scripts/ha_bootstrap.py`** completes Home Assistant's onboarding
+  and mints a token without a browser, which is what makes the hub testable in
+  CI at all.
+* **`.github/workflows/integration.yml`** — runs the whole real stack on a free
+  GitHub runner, on demand and weekly, so upstream Home Assistant drift shows up
+  as a red build instead of a client complaint.
+* **`docs/LAB.md`** — the free cloud options that work (GitHub runners, Oracle
+  Always Free, Colab for the voice path), what each proves, and what none of them
+  can replace.
+* `tools/mcp_client.py` — one small MCP client, used by the smoke test and the
+  integration suite, so both speak the protocol the same way.
+
 ## [0.2.2] — 2026-11-30
 
 Tools that shipped but could never run, and a README that showed its architecture

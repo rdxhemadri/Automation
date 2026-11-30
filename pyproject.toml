@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "steward-agent"
-version = "0.2.2"
+version = "0.2.3"
 description = "Identity-aware automation agent for homes and offices, running on the Hermes agent harness."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -39,6 +39,7 @@ face = [
   "opencv-python>=4.9",
 ]
 dev = ["pytest>=8.0", "ruff>=0.4"]
+lab = ["pytest>=8.0", "ruff>=0.4", "websockets>=12"]
 
 [project.scripts]
 steward = "steward.cli:main"
@@ -58,5 +59,11 @@ packages = ["src/steward"]
 "steward.example.yaml" = "steward/steward.example.yaml"
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]
+# The real-stack suite needs Docker, a live hub and a display; run it explicitly
+# with `pytest tests/integration` (see docs/LAB.md).
+norecursedirs = ["tests/integration"]
+markers = [
+  "integration: requires a real Home Assistant and a running daemon",
+]

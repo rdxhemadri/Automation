@@ -1,0 +1,25 @@
+# Seeded by `deploy/lab/docker-compose.yml` (mounted read-only at
+# /config/configuration.yaml). Everything else in /config is created by Home
+# Assistant itself, so a lab run is disposable: `docker compose down -v`.
+#
+# `demo:` is Home Assistant's own synthetic house — lights, covers, climate,
+# media players, locks, sensors and people — with real entity ids and a real
+# REST API. Steward talks to it exactly as it would to a customer's hub, which
+# is the point: no doubles, no mocking.
+
+homeassistant:
+  name: Steward Lab
+  latitude: 0
+  longitude: 0
+  elevation: 0
+  unit_system: metric
+  time_zone: Etc/UTC
+
+demo:
+
+http:
+
+logger:
+  default: warning
+  logs:
+    homeassistant.components.http: warning

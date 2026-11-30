@@ -1,0 +1,199 @@
+"""Bootstrap a fresh Home Assistant container without a browser.
+
+A new Home Assistant instance sits in onboarding: the first visitor picks the
+owner account. That is fine for a human and useless for CI. This script does
+exactly what the onboarding UI does, over the same public endpoints:
+
+1. ``POST /api/onboarding/users``  — create the owner, get an ``auth_code``.
+2. ``POST /api/onboarding/core_config`` — finish the wizard so HA stops nagging.
+3. ``POST /auth/token``            — exchange the code for an access token.
+4. WebSocket ``auth/long_lived_access_token`` — mint the token Steward needs.
+
+Prints shell assignments, so it composes:
+
+    eval "$(python scripts/ha_bootstrap.py --base-url http://127.0.0.1:8123)"
+
+Exit codes: 0 on success, 2 if HA never became reachable, 3 if onboarding or the
+token step failed (with the server's own message on stderr).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+OWNER_NAME = "Steward Lab"
+USERNAME = "steward"
+PASSWORD = "steward-lab-password"
+
+
+def request(base: str, path: str, *, token: str | None = None, payload: dict | None = None,
+            form: dict | None = None, timeout: float = 15.0) -> tuple[int, dict]:
+    url = base.rstrip("/") + path
+    headers = {"Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode()
+    elif form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    req = urllib.request.Request(url, data=data, headers=headers,
+                                 method="POST" if data else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            body = response.read().decode() or "{}"
+            return response.status, _json(body)
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode() or "{}"
+        return exc.code, _json(body)
+
+
+def _json(body: str) -> dict:
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return {"raw": body[:400]}
+    return parsed if isinstance(parsed, dict) else {"value": parsed}
+
+
+def wait_for_home_assistant(base: str, timeout: float = 180.0) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            status, _ = request(base, "/auth/providers", timeout=5.0)
+            if status == 200:
+                return True
+        except (urllib.error.URLError, OSError):
+            pass
+        time.sleep(2.0)
+    return False
+
+
+def onboard(base: str) -> str:
+    """Create the owner and return an access token (long-lived if possible)."""
+    # HA auto-registers the origin it was first reached on as a client; using
+    # the actual base keeps this working when the lab is on a non-default port.
+    client_id = base.rstrip("/") + "/"
+    status, body = request(base, "/api/onboarding/users", payload={
+        "client_id": client_id,
+        "name": OWNER_NAME,
+        "username": USERNAME,
+        "password": PASSWORD,
+        "language": "en",
+    })
+    if status not in (200, 403):  # 403 = already onboarded, which is fine
+        raise SystemExit(f"onboarding failed: HTTP {status} {body}")
+
+    auth_code = body.get("auth_code")
+    if not auth_code:
+        # Already onboarded earlier: log in like the UI would.
+        auth_code = _login_for_code(base, client_id)
+
+    request(base, "/api/onboarding/core_config", payload={})
+
+    access_token = _access_token(base, auth_code, client_id)
+    long_lived = _long_lived_token(base, access_token)
+    return long_lived or access_token
+
+
+def _login_for_code(base: str, client_id: str) -> str:
+    status, body = request(base, "/auth/login_flow", payload={
+        "client_id": client_id,
+        "handler": ["homeassistant", None],
+        "redirect_uri": client_id,
+    })
+    flow_id = body.get("flow_id")
+    if not flow_id:
+        raise SystemExit(f"could not start a login flow: HTTP {status} {body}")
+    status, body = request(base, f"/auth/login_flow/{flow_id}", payload={
+        "client_id": client_id,
+        "username": USERNAME,
+        "password": PASSWORD,
+    })
+    code = body.get("result")
+    if not code:
+        raise SystemExit(f"login failed: HTTP {status} {body}")
+    return str(code)
+
+
+def _access_token(base: str, code: str, client_id: str) -> str:
+    # Some builds return a usable access token directly; prefer it when it works.
+    status, _ = request(base, "/api/", token=code, timeout=10.0)
+    if status == 200:
+        return code
+    status, body = request(base, "/auth/token", form={
+        "grant_type": "authorization_code",
+        "code": code,
+        "client_id": client_id,
+    })
+    token = body.get("access_token")
+    if status != 200 or not token:
+        raise SystemExit(f"token exchange failed: HTTP {status} {body}")
+    return str(token)
+
+
+def _long_lived_token(base: str, access_token: str) -> str | None:
+    """Mint a non-expiring token over the WebSocket API, if we can reach it.
+
+    Falls back to the short-lived access token (30 minutes), which is plenty for
+    a CI job. ``pip install -e ".[lab]"`` adds the websockets client.
+    """
+    try:
+        from websockets.sync.client import connect  # type: ignore
+    except ImportError:
+        return None
+
+    ws_url = base.replace("http://", "ws://").replace("https://", "wss://").rstrip("/")
+    try:
+        with connect(f"{ws_url}/api/websocket", open_timeout=15, close_timeout=5) as ws:
+            hello = json.loads(ws.recv(timeout=15))
+            if hello.get("type") != "auth_required":
+                return None
+            ws.send(json.dumps({"type": "auth", "access_token": access_token}))
+            if json.loads(ws.recv(timeout=15)).get("type") != "auth_ok":
+                return None
+            ws.send(json.dumps({
+                "id": 11,
+                "type": "auth/long_lived_access_token",
+                "client_name": "Steward Lab",
+                "lifespan": 30,
+            }))
+            while True:
+                message = json.loads(ws.recv(timeout=20))
+                if message.get("id") == 11:
+                    return str(message["result"]) if message.get("success") else None
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"note: long-lived token unavailable ({exc}); using a session token",
+              file=sys.stderr)
+        return None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Bootstrap a headless Home Assistant")
+    parser.add_argument("--base-url", default="http://127.0.0.1:8123")
+    parser.add_argument("--timeout", type=float, default=180.0)
+    parser.add_argument("--quiet", action="store_true", help="print only HA_URL/HA_TOKEN")
+    args = parser.parse_args()
+
+    base = args.base_url.rstrip("/")
+    if not wait_for_home_assistant(base, args.timeout):
+        print(f"Home Assistant never answered at {base}", file=sys.stderr)
+        return 2
+
+    token = onboard(base)
+    if not args.quiet:
+        print(f"# Home Assistant ready at {base}", file=sys.stderr)
+    print(f"export HA_URL={base}")
+    print(f"export HA_TOKEN={token}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,13 +1,16 @@
 PY ?= python
 VENV ?= .venv
 
-.PHONY: help install test lint run doctor init demo figures clean
+.PHONY: help install test lint run doctor init demo figures lab-up lab-token lab-test stress clean
 
 help:
 	@echo "make install   create .venv and install Steward (with voice extras)"
 	@echo "make test      run the test suite"
 	@echo "make lint      ruff check"
 	@echo "make figures   regenerate the README diagrams from the code"
+	@echo "make lab-up    start real Home Assistant + Ollama in Docker (free, local)"
+	@echo "make lab-test  real-stack integration suite against them (needs Xvfb)"
+	@echo "make stress    load-test a running daemon"
 	@echo "make init      guided setup (model, hub, Hermes profiles)"
 	@echo "make demo      90-second demo, no hardware needed"
 	@echo "make run       start the identity daemon"
@@ -38,6 +41,19 @@ run:
 
 doctor:
 	$(VENV)/bin/steward doctor --voice
+
+lab-up:
+	docker compose -f deploy/lab/docker-compose.yml --profile llm up -d --wait homeassistant ollama
+	docker compose -f deploy/lab/docker-compose.yml --profile llm run --rm ollama-pull
+
+lab-token:
+	$(VENV)/bin/python scripts/ha_bootstrap.py
+
+lab-test:
+	STEWARD_INTEGRATION=1 $(VENV)/bin/python -m pytest tests/integration -q -ra
+
+stress:
+	$(VENV)/bin/python scripts/stress.py --concurrency 24 --requests 2400 --max-p95 400
 
 clean:
 	rm -rf .pytest_cache .ruff_cache build dist src/*.egg-info
