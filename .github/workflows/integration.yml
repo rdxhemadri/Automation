@@ -56,7 +56,8 @@ jobs:
 
       - name: Start the lab (Home Assistant + Ollama)
         run: |
-          docker compose -f deploy/lab/docker-compose.yml --profile llm up -d --wait homeassistant ollama
+          docker compose -f deploy/lab/docker-compose.yml --profile llm up -d \
+            --wait --wait-timeout 900 homeassistant ollama
           docker compose -f deploy/lab/docker-compose.yml --profile llm run --rm ollama-pull
           docker compose -f deploy/lab/docker-compose.yml ps
 
@@ -110,7 +111,14 @@ jobs:
       - name: Container logs
         if: always()
         run: |
+          {
+            docker compose -f deploy/lab/docker-compose.yml ps -a
+            echo '--- health'
+            docker inspect --format '{{.Name}} {{.State.Status}} {{json .State.Health}}' \
+              steward-lab-ha steward-lab-ollama 2>&1
+          } > /tmp/lab-state.log || true
           docker compose -f deploy/lab/docker-compose.yml logs --no-color > /tmp/lab-containers.log || true
+          cat /tmp/lab-state.log
           tail -50 /tmp/lab-containers.log
 
       - name: Upload diagnostics
@@ -122,6 +130,7 @@ jobs:
             /tmp/doctor.log
             /tmp/stress-daemon.log
             /tmp/lab-containers.log
+            /tmp/lab-state.log
           if-no-files-found: ignore
           retention-days: 14
 
