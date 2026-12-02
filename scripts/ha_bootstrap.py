@@ -247,6 +247,18 @@ def configure_mqtt(base: str, token: str, broker: str, port: int = 1883) -> str:
     return "the config flow would not settle"
 
 
+# The lab's answers to the broker step's advanced section. Home Assistant
+# publishes the section as nested JSON but does not always publish the option
+# values, and a rejected value reads as "value must be one of ['auto','custom',
+# 'off'] at 'other_settings.set_ca_cert'" — which cost two runs to read.
+SET_CA_CERT = "set_ca_cert"
+CHOSEN = {
+    SET_CA_CERT: "off",        # plaintext broker on a private compose network
+    "transport": "tcp",
+    "set_client_cert": False,
+}
+
+
 def schema_payload(schema: list) -> dict:
     """Turn a flow's ``data_schema`` into a submit payload.
 
@@ -261,6 +273,9 @@ def schema_payload(schema: list) -> dict:
         if not isinstance(field, dict) or not field.get("name"):
             continue
         name = field["name"]
+        if name in CHOSEN:
+            payload[name] = CHOSEN[name]
+            continue
         nested = field.get("schema")
         if isinstance(nested, list):
             payload[name] = schema_payload(nested)

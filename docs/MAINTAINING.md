@@ -12,15 +12,16 @@ and the release process, not about running a site — that is
 
 | Job | What it proves |
 |---|---|
-| `ruff check src tests` | style and obvious bugs |
+| `ruff check src tests tools scripts` | style and obvious bugs |
 | `pytest -q` on Python 3.10, 3.12, 3.13 | the core works on the whole supported range, not just the machine it was written on |
 | `steward demo` in an empty directory | the first command a stranger runs still works with no config, no hardware and no network |
 | `steward doctor --config steward.example.yaml` | the shipped example site is valid and the hard denies are intact |
 | wheel content check | the Hermes plugin, the MCP servers and the example site are actually in the package |
 | `docker build` | the daemon image still builds |
 
-Voice and face extras are **not** installed in CI (~2 GB of torch). That is why
-`identity/voice.py` and any model loading are import-guarded inside functions:
+Voice and face extras are **not** installed in the per-push job (~2 GB of torch);
+the weekly `voice.yml` job installs CPU torch and the real model. That is why
+`identity/voice.py` and any model loading stay import-guarded inside functions:
 an import at module level would break the base install. Keep it that way.
 
 Run the same thing locally before pushing:
@@ -29,13 +30,25 @@ Run the same thing locally before pushing:
 make test && make lint
 ```
 
-### The suite that uses real hardware
+### The workflows that use real hardware
 
-`.github/workflows/integration.yml` runs on demand and weekly. It starts Home
-Assistant and Ollama in containers, bootstraps the hub without a browser, runs
-`tests/integration` under Xvfb with a real Chrome, and load-tests the daemon. It
-is the answer to "the unit tests use doubles, so how do you know?" — see
-[LAB.md](LAB.md). It is not part of the required status checks:
+Four of them, each answering a question doubles cannot. None is part of the
+required status checks, because each needs minutes and gigabytes, and a red run
+there usually means upstream moved (a new Home Assistant release, a changed demo
+entity, a browser that moved), not that a pull request broke something.
+
+| Workflow | Question | Cadence |
+|---|---|---|
+| `integration.yml` | real hub, real model, real broker, real Chrome? | on demand + weekly |
+| `platform.yml` | Windows and macOS kernels, real Chrome, `quser`, PowerShell focus? | on demand + weekly |
+| `voice.yml` | live 16 kHz capture and real speaker separation? | on demand + weekly |
+| `soak.yml` | still healthy in hour three: RSS, descriptors, WAL, p95? | on demand + weekly |
+
+See [LAB.md](LAB.md) for what each one does and what it still cannot prove.
+`integration.yml` is the answer to "the unit tests use doubles, so how do you
+know?" — it starts Home Assistant, Ollama and Mosquitto in containers,
+bootstraps the hub without a browser, runs `tests/integration` under Xvfb with a
+real Chrome, and load-tests the daemon. It:
 
 * it takes ~10 minutes,
 * it downloads gigabytes,

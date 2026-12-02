@@ -187,9 +187,10 @@ tests/                 fusion, policy, adapters, config, actions, server, hermes
 
 ## Status
 
-Verified in this repository's test suite and manual runs:
+Verified in this repository's test suite and by four CI workflows on real
+hardware you do not own:
 
-* **103 tests pass**; `ruff check src tests tools` is clean; `python -m build --wheel`
+* **125 tests pass**; `ruff check src tests tools scripts` is clean; `python -m build --wheel`
   produces a wheel containing the plugin, the MCP modules and the example site.
 * `python tools/smoke.py` passes all 13 checks: real daemon over HTTP (auth,
   ingest, a refusal, the audit trail) and all three MCP servers over stdio.
@@ -202,12 +203,28 @@ Verified in this repository's test suite and manual runs:
 * `steward init` writes valid Hermes profiles, plugin and MCP blocks (asserted by
   `tests/test_hermes.py`).
 
-**Not verified here, because the hardware was not available:** a live Hermes
-install, a real Home Assistant instance, the ~2 GB voice extras, and an actual
-browser profile switch. Those paths are covered by unit tests against doubles and
-by `steward doctor`, which is the honest gate to run on the target machine. See
-[docs/RESEARCH.md](docs/RESEARCH.md) for what breaks in the field, and
-[docs/MAINTAINING.md](docs/MAINTAINING.md) for how this repository is kept honest.
+On real hardware, in the cloud, free ([details](docs/LAB.md)):
+
+* **Real stack** (`integration.yml`): a real Home Assistant (122 entities), a real
+  Ollama, a real Mosquitto, real Chrome under Xvfb, a real MCP stdio handshake.
+  2,400 requests at 186 req/s, p95 248 ms, zero failures.
+* **Windows and macOS** (`platform.yml`): `quser` and PowerShell `AppActivate` on
+  Windows Server 2025, `open -a` and the console login on macOS 26, two real
+  Chrome profiles written to disk on both, and a real daemon on each filesystem.
+* **Voice** (`voice.yml`): a live 16 kHz capture through PulseAudio, and real
+  speaker separation with ECAPA — same voice 0.83 against different voice 0.60.
+* **Radio path** (`integration.yml`): a real broker and Home Assistant's own MQTT
+  integration, with a coordinator on zigbee2mqtt's exact topics; a light toggles
+  end to end and the audit row names it.
+* **Soak** (`soak.yml`): hours of steady load, sampling resident memory, open
+  descriptors, WAL size and p95 every round.
+
+**Still needs the customer's own site:** a physical microphone in a real room, a
+Zigbee/Z-Wave stick and its devices, browser profiles that are signed in, and a
+live Hermes install. `steward doctor` on the target machine remains the honest
+acceptance gate there. See [docs/RESEARCH.md](docs/RESEARCH.md) for what breaks in
+the field, and [docs/MAINTAINING.md](docs/MAINTAINING.md) for how this repository
+is kept honest.
 
 ## Documentation
 
