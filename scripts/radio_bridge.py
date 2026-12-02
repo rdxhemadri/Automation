@@ -102,8 +102,26 @@ def publish_state(client, device: str) -> None:
     client.publish(f"{BASE}/{device}/state", state, qos=1, retain=True)
 
 
+def _connected(reason_code) -> bool:
+    """Did the CONNACK say yes?
+
+    paho 2.x hands the callback a ``ReasonCode``, which is *not* equal to the
+    int 0 (it only compares against another ReasonCode), so the obvious
+    ``if reason_code != 0`` is always true and silently skips every publish —
+    the broker logs a clean connection, the bridge reports ready, and no entity
+    ever appears. That cost three integration runs to find.
+    """
+    is_failure = getattr(reason_code, "is_failure", None)
+    if isinstance(is_failure, bool):
+        return not is_failure
+    try:
+        return int(reason_code) == 0
+    except (TypeError, ValueError):
+        return reason_code is None
+
+
 def on_connect(client, _userdata, _flags, reason_code, _properties=None) -> None:
-    if reason_code != 0:
+    if not _connected(reason_code):
         log(f"broker refused the connection: {reason_code}", None)
         return
     client.subscribe(f"{BASE}/+/set", qos=1)

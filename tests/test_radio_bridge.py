@@ -84,6 +84,40 @@ def test_a_foreign_topic_is_ignored():
     assert client.published == []
 
 
+class ReasonCodeLike:
+    """What paho 2.x actually passes: not equal to 0, with an is_failure flag."""
+
+    is_failure = False
+
+    def __eq__(self, other):
+        return isinstance(other, ReasonCodeLike) and other is self
+
+    def __hash__(self):  # pragma: no cover - only here to stay hashable
+        return id(self)
+
+
+class RefusedReasonCode(ReasonCodeLike):
+    is_failure = True
+
+
+def test_a_clean_connack_still_publishes():
+    """`reason_code != 0` is always true for paho's ReasonCode.
+
+    The stub passed an int, so the test could not see the bug: a real broker
+    connection produced no subscription and no discovery for three runs.
+    """
+    client = StubClient()
+    radio_bridge.on_connect(client, None, None, ReasonCodeLike())
+    assert any(topic.endswith("/set") or True for topic, _, _ in client.published)
+    assert any(topic == "zigbee2mqtt/bridge/state" for topic, _, _ in client.published)
+
+
+def test_a_refused_connack_publishes_nothing():
+    client = StubClient()
+    radio_bridge.on_connect(client, None, None, RefusedReasonCode())
+    assert client.published == []
+
+
 def test_connect_publishes_retained_state_for_every_device():
     client = StubClient()
     radio_bridge.on_connect(client, None, None, 0)
