@@ -216,7 +216,13 @@ def configure_mqtt(base: str, token: str, broker: str, port: int = 1883) -> str:
     if status != 200 or not body.get("flow_id"):
         return f"could not start the flow: HTTP {status} {json.dumps(body)[:200]}"
     flow = body["flow_id"]
-    payload: dict = {"broker": broker, "port": port}
+    # Home Assistant's broker step has a required *section* (other_settings:
+    # transport, certificate mode, client certificate). Sending only
+    # broker/port fails with "required key not provided", which is exactly what
+    # the first two runs of this did.
+    payload = schema_payload(body.get("data_schema") or [])
+    payload["broker"] = broker
+    payload["port"] = port
     # The flow has as many steps as this build wants (broker, then
     # ``other_settings``, which asks about discovery). Each step publishes its
     # own schema, so answer it from the schema instead of guessing: required
@@ -246,24 +252,34 @@ def schema_payload(schema: list) -> dict:
 
     Home Assistant publishes each step's schema as JSON; sending the defaults
     back is what the UI does when the operator presses Submit without editing.
+    Sections are always included (the broker step's ``other_settings`` is a
+    required section) and recursed into, because leaving one out is the
+    difference between "configured" and "required key not provided".
     """
     payload: dict = {}
     for field in schema:
         if not isinstance(field, dict) or not field.get("name"):
             continue
         name = field["name"]
+        nested = field.get("schema")
+        if isinstance(nested, list):
+            payload[name] = schema_payload(nested)
+            continue
         if "default" in field:
             payload[name] = field["default"]
             continue
         if field.get("optional"):
             continue
         kind = field.get("type")
+        options = field.get("options") or []
         if kind == "boolean":
-            payload[name] = True
+            # False, not True: "do I want client certificates?" defaults to no.
+            payload[name] = False
         elif kind in ("integer", "float"):
             payload[name] = 0
-        elif field.get("type") == "select" and field.get("options"):
-            payload[name] = field["options"][0]
+        elif options:
+            first = options[0]
+            payload[name] = first.get("value") if isinstance(first, dict) else first
         else:
             payload[name] = ""
     return payload
