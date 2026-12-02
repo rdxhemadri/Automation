@@ -24,6 +24,16 @@ def test_healthz_is_open(client):
     assert response.json()["ok"] is True
 
 
+def test_a_daemon_without_a_token_says_so_instead_of_crashing(config, tmp_path, monkeypatch):
+    """503, not 500: unconfigured is not the same failure as broken."""
+    monkeypatch.delenv("STEWARD_TOKEN", raising=False)
+    monkeypatch.setattr("steward.server.TOKEN", "")
+    app = create_app(config, db_path=str(tmp_path / "no-token.db"))
+    response = TestClient(app).get("/v1/identity")
+    assert response.status_code == 503
+    assert "STEWARD_TOKEN" in response.json()["detail"]
+
+
 def test_identity_requires_a_token(client):
     assert client.get("/v1/identity").status_code == 401
     assert client.get("/v1/identity", headers={"Authorization": "Bearer nope"}).status_code == 401

@@ -1,7 +1,7 @@
 PY ?= python
 VENV ?= .venv
 
-.PHONY: help install test lint run doctor init demo figures lab-up lab-token lab-test lab-vm stress clean
+.PHONY: help install test lint run doctor init demo figures lab-up lab-token lab-test lab-vm stress soak mic voice desktop-check clean
 
 help:
 	@echo "make install   create .venv and install Steward (with voice extras)"
@@ -12,6 +12,10 @@ help:
 	@echo "make lab-test  real-stack integration suite against them (needs Xvfb)"
 	@echo "make stress    load-test a running daemon"
 	@echo "make lab-vm    run the whole lab on this (VM) machine, end to end"
+	@echo "make soak      soak a running daemon (RSS, fds, WAL, p95) for an hour"
+	@echo "make mic       record through a virtual microphone and verify the audio"
+	@echo "make voice     separate three synthesised voices with the real model"
+	@echo "make desktop-check  prove this OS's browser/session/app paths"
 	@echo "make init      guided setup (model, hub, Hermes profiles)"
 	@echo "make demo      90-second demo, no hardware needed"
 	@echo "make run       start the identity daemon"
@@ -26,7 +30,7 @@ test:
 	$(VENV)/bin/python -m pytest -q
 
 lint:
-	$(VENV)/bin/python -m ruff check src tests tools
+	$(VENV)/bin/python -m ruff check src tests tools scripts
 
 figures:
 	$(VENV)/bin/python tools/make_figures.py
@@ -59,6 +63,18 @@ stress:
 # For a throwaway VM or a cloud box, not a developer laptop: installs packages.
 lab-vm:
 	bash scripts/lab_vm.sh
+
+soak:
+	$(VENV)/bin/python scripts/soak.py --minutes 60
+
+mic:
+	$(VENV)/bin/python scripts/mic_check.py
+
+voice:
+	$(VENV)/bin/python scripts/voice_liveness.py
+
+desktop-check:
+	$(VENV)/bin/python scripts/desktop_check.py
 
 clean:
 	rm -rf .pytest_cache .ruff_cache build dist src/*.egg-info

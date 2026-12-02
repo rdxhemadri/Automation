@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
 from steward import __version__, db
@@ -44,7 +44,13 @@ def _require_token(authorization: str = Header(default="")) -> None:
     if os.environ.get("STEWARD_ALLOW_NO_AUTH") == "1" and not expected:
         return
     if not expected:
-        raise HTTPException(500, "STEWARD_TOKEN is not set; run `steward init`")
+        # 503, not 500: the process is healthy, it is not configured. A monitor
+        # and a load balancer both need that distinction, and a soak run has to
+        # be able to tell "broken" from "started without a token".
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "STEWARD_TOKEN is not set; run `steward init`",
+        )
     supplied = authorization.removeprefix("Bearer ").strip()
     if not hmac.compare_digest(supplied, expected):
         raise HTTPException(401, "invalid token")

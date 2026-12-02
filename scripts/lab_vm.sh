@@ -9,6 +9,7 @@
 #   ./scripts/lab_vm.sh              # install, then run the whole lab
 #   ./scripts/lab_vm.sh --keep       # same, but leave the lab up afterwards
 #   ./scripts/lab_vm.sh --no-install # skip apt (already provisioned)
+#   ./scripts/lab_vm.sh --soak       # add a three-hour soak after the load test
 #
 # Exit codes: 0 everything passed, 1 a step failed, 2 wrong machine.
 
@@ -19,11 +20,13 @@ ROOT=$(pwd)
 
 KEEP=0
 INSTALL=1
+SOAK=0
 for arg in "$@"; do
   case "$arg" in
     --keep) KEEP=1 ;;
     --no-install) INSTALL=0 ;;
-    -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --soak) SOAK=1 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -79,9 +82,9 @@ export STEWARD_BROWSER_NO_SANDBOX=1   # Chrome's sandbox cannot start in a VM im
 export STEWARD_TOKEN=lab-token
 
 # --- the real stack --------------------------------------------------------
-step "Starting Home Assistant and Ollama"
+step "Starting Home Assistant, Ollama and the MQTT broker"
 docker compose -f deploy/lab/docker-compose.yml --profile llm up -d --wait \
-  homeassistant ollama
+  mosquitto homeassistant ollama
 docker compose -f deploy/lab/docker-compose.yml --profile llm run --rm ollama-pull
 
 step "Bootstrapping Home Assistant (owner account + long-lived token)"
@@ -91,9 +94,11 @@ curl -fsS -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/" \
   | python -c "import json,sys; print('HA:', json.load(sys.stdin)['message'])"
 
 # --- the suite -------------------------------------------------------------
-step "Real-stack integration tests (real hub, real model, real browser)"
+step "Real-stack integration tests (real hub, real model, real browser, radio path)"
 export STEWARD_INTEGRATION=1
 export OLLAMA_URL=http://127.0.0.1:11434
+export MQTT_HOST=127.0.0.1
+export MQTT_PORT=1883
 set +e
 xvfb-run -a --server-args="-screen 0 1280x1024x24" \
   pytest tests/integration -q -ra --durations=10
@@ -116,6 +121,20 @@ python scripts/stress.py --base-url http://127.0.0.1:8790 --token "$STEWARD_TOKE
 STRESS=$?
 set -e
 
+# The long run a 45-minute CI job cannot do. `--soak` actually soaks: it keeps
+# the same daemon under load and watches RSS, descriptors, WAL size and p95 for
+# as long as you leave it, because this box is not billed by the minute.
+SOAK_STATUS=0
+if [ "$SOAK" = 1 ]; then
+  step "Soak (Ctrl-C to stop; readings every round)"
+  set +e
+  python scripts/soak.py --base-url http://127.0.0.1:8790 --token "$STEWARD_TOKEN" \
+    --pid "$DAEMON_PID" --db /tmp/stress.db --minutes 180 --concurrency 8 \
+    --max-p95 500 --json-out /tmp/soak.json
+  SOAK_STATUS=$?
+  set -e
+fi
+
 step "Doctor against the real hub"
 python -m steward.cli doctor --config steward.example.yaml | tee /tmp/doctor.log
 grep -q "\[PASS\] home assistant" /tmp/doctor.log || fail "doctor did not pass the hub"
@@ -127,5 +146,8 @@ fi
 printf '\n'
 [ "$TESTS" = 0 ] && echo "integration suite: PASS" || echo "integration suite: FAIL (exit $TESTS)"
 [ "$STRESS" = 0 ] && echo "load test: PASS" || echo "load test: FAIL (exit $STRESS)"
-echo "logs: /tmp/stress-daemon.log, /tmp/doctor.log"
-[ "$TESTS" = 0 ] && [ "$STRESS" = 0 ]
+if [ "$SOAK" = 1 ]; then
+  [ "$SOAK_STATUS" = 0 ] && echo "soak: PASS" || echo "soak: FAIL (exit $SOAK_STATUS)"
+fi
+echo "logs: /tmp/stress-daemon.log, /tmp/doctor.log, /tmp/soak.json"
+[ "$TESTS" = 0 ] && [ "$STRESS" = 0 ] && [ "$SOAK_STATUS" = 0 ]

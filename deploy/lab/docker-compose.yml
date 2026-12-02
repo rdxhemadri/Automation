@@ -10,14 +10,27 @@
 # because its desktop tools need a session — under Xvfb on a CI runner, or on
 # the customer's machine.
 #
-# Nothing here is exposed publicly beyond the two loopback-friendly ports.
+# Nothing here is exposed publicly beyond the loopback-friendly ports.
 name: steward-lab
 
 services:
+  # A real broker for the simulated Zigbee coordinator
+  # (scripts/radio_bridge.py). Mosquitto is genuine; only the radio is missing.
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: steward-lab-mqtt
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:stable
     container_name: steward-lab-ha
     restart: unless-stopped
+    depends_on:
+      - mosquitto
     ports:
       # CI and the lab both reach it on loopback. Never port-forward this.
       - "127.0.0.1:8123:8123"

@@ -52,12 +52,12 @@ jobs:
       - name: Install Steward
         run: |
           python -m pip install -U pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev,lab]"
 
-      - name: Start the lab (Home Assistant + Ollama)
+      - name: Start the lab (Home Assistant + Ollama + MQTT broker)
         run: |
           docker compose -f deploy/lab/docker-compose.yml --profile llm up -d \
-            --wait --wait-timeout 900 homeassistant ollama
+            --wait --wait-timeout 900 mosquitto homeassistant ollama
           docker compose -f deploy/lab/docker-compose.yml --profile llm run --rm ollama-pull
           docker compose -f deploy/lab/docker-compose.yml ps
 
@@ -96,6 +96,8 @@ jobs:
         env:
           STEWARD_INTEGRATION: "1"
           OLLAMA_URL: http://127.0.0.1:11434
+          MQTT_HOST: 127.0.0.1
+          MQTT_PORT: "1883"
         run: |
           xvfb-run -a --server-args="-screen 0 1280x1024x24" \
             pytest tests/integration -q -ra --durations=10
@@ -129,7 +131,7 @@ jobs:
             docker compose -f deploy/lab/docker-compose.yml ps -a
             echo '--- health'
             docker inspect --format '{{.Name}} {{.State.Status}} {{json .State.Health}}' \
-              steward-lab-ha steward-lab-ollama 2>&1
+              steward-lab-ha steward-lab-ollama steward-lab-mqtt 2>&1
           } > /tmp/lab-state.log || true
           docker compose -f deploy/lab/docker-compose.yml logs --no-color > /tmp/lab-containers.log || true
           cat /tmp/lab-state.log

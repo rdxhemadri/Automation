@@ -36,7 +36,7 @@ jobs:
           python -m pip install -e ".[dev]"
 
       - name: Lint
-        run: python -m ruff check src tests tools
+        run: python -m ruff check src tests tools scripts
 
       - name: Tests
         run: python -m pytest -q
