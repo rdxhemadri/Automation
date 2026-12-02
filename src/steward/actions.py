@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -118,6 +119,10 @@ class ActionExecutor:
             site={**self.config.site, **({"quiet_hours": policy_raw.get("quiet_hours")} if policy_raw.get("quiet_hours") else {})},
             policy=policy_raw,
             confirmed=confirmed,
+            # A caller that supplies a clock must actually get it used: quiet
+            # hours are wall-clock dependent, and the demo pins its clock so its
+            # output does not change depending on when it runs.
+            now=datetime.fromtimestamp(now) if now is not None else None,
         )
 
         if not decision.allowed:

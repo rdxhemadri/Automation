@@ -13,8 +13,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Install first for better layer caching; hatchling needs the README.
-COPY pyproject.toml README.md ./
+# Install first for better layer caching. hatchling needs the README, and the
+# wheel force-includes steward.example.yaml (the image ships an example site).
+COPY pyproject.toml README.md steward.example.yaml ./
 COPY src ./src
 RUN pip install --no-cache-dir .
 

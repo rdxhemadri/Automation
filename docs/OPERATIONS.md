@@ -136,10 +136,14 @@ a text-only install never pays it.
 Numbers from the load test in [LAB.md](LAB.md) (`scripts/stress.py`), on a
 16-core machine, 24 concurrent clients, a mixed read/write workload:
 
-| Load | Throughput | p50 / p95 / p99 | Errors |
-|---|---|---|---|
-| 1,600 requests, 16 clients | 257 req/s | 51 / 87 / 107 ms | 0 |
-| 2,400 requests, 24 clients (CI gate) | — | p95 under 400 ms required | 0 |
+| Machine | Load | Throughput | p50 / p95 / p99 | Errors |
+|---|---|---|---|---|
+| 16-core laptop | 1,600 requests, 16 clients | 257 req/s | 51 / 87 / 107 ms | 0 |
+| GitHub `ubuntu-24.04`, 4 vCPU | 2,400 requests, 24 clients (the CI gate) | 218 req/s | 91 / 215 / 272 ms | 0 |
+
+The second row is the number that matters for a client: four shared vCPUs, a
+real Home Assistant and a real model server on the same box, and p95 still has
+~2× headroom against the 400 ms gate.
 
 A household generates a few requests a minute. The daemon is not the bottleneck
 at any realistic size; if p95 climbs, look for a second process holding the

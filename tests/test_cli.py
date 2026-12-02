@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 
 from steward.cli import main
 
@@ -43,6 +44,29 @@ def test_demo_is_repeatable_and_leaves_no_database(tmp_path, monkeypatch, capsys
 
     assert first == second
     assert not (tmp_path / "var" / "steward.db").exists()
+
+
+def test_demo_prints_the_same_transcript_at_any_hour(tmp_path, monkeypatch, capsys):
+    """Quiet hours follow the wall clock; the demo must not.
+
+    The README figure is generated from this output, and a check that compares
+    a regenerated figure against the committed one went red purely because the
+    job ran at 06:29 instead of midday.
+    """
+    _isolate(tmp_path, monkeypatch)
+    monkeypatch.delenv("STEWARD_DB", raising=False)
+
+    transcripts = []
+    for zone in ("UTC", "Pacific/Kiritimati"):
+        monkeypatch.setenv("TZ", zone)
+        time.tzset()
+        assert main(["demo"]) == 0
+        transcripts.append(capsys.readouterr().out)
+    monkeypatch.delenv("TZ", raising=False)
+    time.tzset()
+
+    assert transcripts[0] == transcripts[1]
+    assert "quiet hours" not in transcripts[0]
 
 
 def test_act_never_falls_back_to_the_example_site(tmp_path, monkeypatch, capsys):

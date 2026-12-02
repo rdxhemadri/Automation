@@ -32,16 +32,27 @@ the daemon with 24 concurrent clients.
 weekly so Home Assistant image drift shows up as a red build instead of a
 client complaint.
 
+What a green run actually printed on 2 December 2026 (run
+[`46825592992`](https://github.com/rdxhemadri/Automation/actions/runs/46825592992),
+commit `0714030`, `ubuntu-24.04`, 4 vCPU / 16 GB):
+
 ```
-Real hub + real model + real browser
-  ✔ HA serves 60+ real demo entities
-  ✔ daemon reads them, and invents none
-  ✔ turning a light on through Steward changes the hub's own state
-  ✔ unlocking is refused and the lock never moves
-  ✔ two people get two Chrome profiles; both processes stay alive
-  ✔ MCP `who_is_here` answers through a real daemon
-  ✔ 2400 load-test requests, p95 under 400 ms, zero failures
+HA says: API running.
+doctor: [PASS] home assistant   122 entities          (real demo house)
+doctor: [PASS] browser binary   /usr/bin/google-chrome
+tests:  10 passed in 2.99s      real hub, real model, real Chrome, real MCP
+load:   2400 requests in 11.0s  (218 req/s)
+        p50 91ms   p95 215ms   p99 272ms   max 373ms   0 failures
 ```
+
+The four doctor `[FAIL] hermes …` lines in that log are expected: the runner has
+no Hermes Agent installed, and the job only asserts the hub line. Everything else
+is a real process on real hardware, not a double.
+
+Two things had to be fixed to get there, both found by these runs rather than by
+reasoning: a healthcheck that waited for `200 /auth/providers` on a hub that
+answers `400 onboarding_required` until the owner account exists, and a browser
+test that drove Ubuntu's snap-packaged Chromium, which keeps a private `/tmp`.
 
 Truncation matters: a 45-minute job cannot tell you what happens after six hours.
 

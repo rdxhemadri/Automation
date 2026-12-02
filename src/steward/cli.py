@@ -18,6 +18,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
 
@@ -586,6 +587,10 @@ def _run_demo(args: argparse.Namespace) -> int:
     executor = ActionExecutor(
         config, service, service.conn, ha=_DemoHome(), dry_run=True
     )
+    # Quiet hours are wall-clock dependent, so the policy decision is taken at
+    # local noon: the demo would otherwise print different lines — and a
+    # different README figure — depending on the hour it happened to run.
+    policy_now = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
     scenes = (config.raw.get("home_assistant") or {}).get("scenes") or {"movie": "scene.movie"}
     calls = [
         ("home.read", {}, "read the house"),
@@ -595,7 +600,8 @@ def _run_demo(args: argparse.Namespace) -> int:
     ]
     _say("\n2. tools")
     for action, payload, label in calls:
-        result = executor.execute(action, payload, person_id=owner.id, confirmed=True)
+        result = executor.execute(action, payload, person_id=owner.id, confirmed=True,
+                                  now=policy_now)
         _say(f"   {action:<24} {'ok' if result.ok else 'refused':<8} {label}")
         if not result.ok:
             _say(f"   {'':<24}          {result.reason}")
