@@ -151,8 +151,12 @@ def _display_alive() -> bool:
 def test_two_people_get_isolated_browser_profiles(virtual_display, tmp_path):
     from steward.adapters import browser
 
-    app = "chromium" if browser.find_binary("chromium") else "chrome"
-    if not browser.find_binary(app):
+    # Chrome first: it is what Steward drives on a customer's machine, and it is
+    # a normal binary. Ubuntu's chromium package is a snap, and a snap keeps a
+    # private /tmp — the profile it writes is not the path we asked for.
+    app = "chrome" if browser.find_binary("chrome") else "chromium"
+    binary = browser.find_binary(app)
+    if not binary:
         pytest.skip("no Chrome/Chromium installed")
 
     arjun = browser.launch("arjun", root=tmp_path, app=app, url="about:blank")
@@ -170,6 +174,10 @@ def test_two_people_get_isolated_browser_profiles(virtual_display, tmp_path):
             time.sleep(0.5)
         assert _alive(arjun.pid), "Arjun's browser exited immediately"
         assert _alive(priya.pid), "Priya's browser exited immediately"
+        if _snap_packaged(binary):
+            pytest.skip("snap-packaged Chromium redirects --user-data-dir into its "
+                        "own /tmp: the isolation above holds, the on-disk half "
+                        "needs Chrome (install it, or run on amd64)")
         # The isolation claim, checked on disk: two separate profile stores.
         assert (Path(arjun.user_data_dir) / "Default").exists()
         assert (Path(priya.user_data_dir) / "Default").exists()
@@ -180,6 +188,12 @@ def test_two_people_get_isolated_browser_profiles(virtual_display, tmp_path):
                     os.kill(pid, signal.SIGTERM)
                 except OSError:
                     pass
+
+
+def _snap_packaged(binary: str) -> bool:
+    if "snap" in str(Path(binary).parent):
+        return True
+    return Path("/snap/bin/chromium").exists() and Path(binary).name == "chromium"
 
 
 def _alive(pid: int) -> bool:

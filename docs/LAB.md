@@ -90,8 +90,11 @@ the real hub. Exit code 0 means all of it passed.
 
 On arm64 there is no Google Chrome build: the script installs Chromium, which
 `adapters/browser.py` looks for at `/usr/bin/chromium`, `/usr/bin/chromium-browser`
-and `/snap/bin/chromium`. That is the same browser engine the suite needs; the
-only thing it cannot test is Chrome-specific profile behaviour on arm.
+and `/snap/bin/chromium`. That is the same browser engine the suite needs. One
+caveat: Ubuntu's Chromium is a snap, and a snap keeps a private `/tmp`, so the
+profile directory the test asks for is not where the browser writes. The suite
+still proves two profiles and two live processes, and skips its on-disk check
+with that reason; on amd64, Chrome is installed and the check runs for real.
 
 To leave it running as a service, use the unit in `examples/systemd/steward.service`
 and point `STEWARD_CONFIG` at a `steward.yaml` whose `home_assistant.url` is
