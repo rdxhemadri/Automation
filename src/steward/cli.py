@@ -573,13 +573,21 @@ def _run_demo(args: argparse.Namespace) -> int:
     _say(f"Steward demo - {config.site.get('name')}")
     _say(f"{len(config.people)} people, dry run: nothing is unlocked, switched or launched.\n")
 
-    now = time.time()
+    # One clock for the whole demo. Quiet hours are wall-clock dependent and the
+    # fusion confidence decays with the age of a signal, so both are taken at
+    # local noon: the transcript — and the README figure generated from it — must
+    # be byte-identical at any hour, or a check that compares them goes red
+    # because the job ran at 06:29 instead of midday.
+    policy_now = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+    # Five seconds old, like a person who just walked in: a demo that prints a
+    # perfect 1.00 would be advertising a number no real installation sees.
+    now = policy_now - 5.0
     for kind, score, source in (
         (SignalKind.VOICE, 0.93, "demo: voice"),
         (SignalKind.DEVICE, 0.90, "demo: phone on the network"),
     ):
         service.ingest(Signal(kind=kind, person=owner.id, score=score, source=source, at=now))
-    estimate = service.refit()
+    estimate = service.refit(now=policy_now)
     _say(f"1. identity   {estimate.person} / {estimate.decision.value} (confidence {estimate.confidence:.2f})")
     for contribution in estimate.contributions[:3]:
         _say(f"   evidence   {contribution['kind']:<10} +{contribution['delta']:.2f}  {contribution['source']}")
@@ -587,10 +595,6 @@ def _run_demo(args: argparse.Namespace) -> int:
     executor = ActionExecutor(
         config, service, service.conn, ha=_DemoHome(), dry_run=True
     )
-    # Quiet hours are wall-clock dependent, so the policy decision is taken at
-    # local noon: the demo would otherwise print different lines — and a
-    # different README figure — depending on the hour it happened to run.
-    policy_now = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
     scenes = (config.raw.get("home_assistant") or {}).get("scenes") or {"movie": "scene.movie"}
     calls = [
         ("home.read", {}, "read the house"),

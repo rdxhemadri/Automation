@@ -91,7 +91,8 @@ CUDA a 4-vCPU runner never uses), then:
 2. **`scripts/voice_liveness.py`** synthesises nine clips with espeak-ng in
    three voices, embeds them with `speechbrain/spkrec-ecapa-voxceleb`, and
    asserts what a speaker-identification system must do: 192 dimensions, finite
-   values, unit norm, and same-voice cosine *above* cross-voice cosine. It then
+   values, comparable norms, and same-voice cosine *above* cross-voice cosine
+   (0.83 vs 0.60 when this was written). It then
    enrols, ranks each person's clip against all three centroids, checks that two
    clips are refused by the enrolment rule, and that `cos == threshold` is a
    coin flip.

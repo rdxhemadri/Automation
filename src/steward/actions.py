@@ -109,7 +109,12 @@ class ActionExecutor:
     ) -> ActionResult:
         args = dict(args or {})
         action = (action or "").strip()
-        estimate = self.service.current()
+        # A caller that supplies a clock gets it for identity too, not just for
+        # quiet hours: otherwise a replay or a demo with a pinned clock would
+        # ingest signals at that clock and then judge them against the real one,
+        # which makes them either stale or future-dated depending on the hour.
+        estimate = (self.service.refit(now=now) if now is not None
+                    else self.service.current())
         person = self.config.people.get(person_id) if person_id else self.config.people.get(estimate.person or "")
 
         policy_raw = dict(self.config.raw.get("policy") or {})
