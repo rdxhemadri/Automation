@@ -104,7 +104,13 @@ def audit_rows(base: str, token: str) -> int | None:
 # -- one round -------------------------------------------------------------
 
 def one_round(base: str, token: str, people: list[str], concurrency: int,
-              seconds: float) -> tuple[stress.Stats, float]:
+              seconds: float) -> tuple[stress.Stats, float, int]:
+    """One round of load. The third value is how many clients never came back.
+
+    A soak harness that hangs with the daemon is not a harness: if a client is
+    still blocked well after the round should have ended, that is the finding,
+    and it is reported as a wedged daemon rather than a job that never finishes.
+    """
     stats = stress.Stats()
     stop_at = time.time() + seconds
     threads = [
@@ -116,9 +122,10 @@ def one_round(base: str, token: str, people: list[str], concurrency: int,
     started = time.perf_counter()
     for thread in threads:
         thread.start()
+    give_up = time.time() + seconds * 3 + 30
     for thread in threads:
-        thread.join()
-    return stats, time.perf_counter() - started
+        thread.join(timeout=max(0.1, give_up - time.time()))
+    return stats, time.perf_counter() - started, sum(t.is_alive() for t in threads)
 
 
 # -- main ------------------------------------------------------------------
@@ -171,7 +178,8 @@ def main() -> int:
     while time.time() < deadline:
         index += 1
         seconds = max(5.0, min(args.round_seconds, deadline - time.time()))
-        stats, elapsed = one_round(base, args.token, people, args.concurrency, seconds)
+        stats, elapsed, stuck = one_round(base, args.token, people,
+                                          args.concurrency, seconds)
         total = len(stats.latencies)
         failures = sum(stats.errors.values())
         row = {
@@ -182,6 +190,7 @@ def main() -> int:
             "p50": round(statistics.median(stats.latencies) * 1000, 1) if total else 0.0,
             "p95": round(stats.percentile(0.95) * 1000, 1),
             "errors": failures,
+            "stuck_clients": stuck,
             "statuses": dict(sorted(stats.statuses.items())),
             "rss_mb": _round(rss_mb(args.pid)),
             "fds": fd_count(args.pid),
@@ -198,6 +207,10 @@ def main() -> int:
               + (f"   (p99 {p99:.0f}ms)" if total else ""), flush=True)
         if row["errors"] and row["statuses"]:
             print(f"      statuses {row['statuses']}")
+        if stuck:
+            print(f"      {stuck} client(s) never returned: the daemon stopped answering",
+                  flush=True)
+            break
 
     return _verdict(rounds, args, base)
 
@@ -270,6 +283,11 @@ def _verdict(rounds: list[dict], args, base: str) -> int:
         print(f"audit rows  {audit_first} -> {audit_last}")
 
     problems: list[str] = []
+    stuck_rounds = [r for r in rounds if r.get("stuck_clients")]
+    if stuck_rounds:
+        problems.append(
+            f"the daemon stopped answering in round {stuck_rounds[0]['round']} "
+            f"({stuck_rounds[0]['stuck_clients']} clients blocked past the deadline)")
     if total_requests == 0:
         problems.append("no requests completed")
     if 500 in worst_status:
