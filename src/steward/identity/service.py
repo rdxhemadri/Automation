@@ -74,7 +74,12 @@ class IdentityService:
         ident = self.config.identity
         signals = [
             Signal.from_dict(row)
-            for row in db.recent_signals(self.conn, ident.max_age_seconds, now=now)
+            for row in db.recent_signals(
+                self.conn,
+                ident.max_age_seconds,
+                now=now,
+                limit=getattr(ident, "max_signals", None),
+            )
         ]
         signals.extend(self.behaviour_priors())
         estimate = fuse(

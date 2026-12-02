@@ -111,11 +111,19 @@ The full maths, signal weights and privacy notes are in [docs/IDENTITY.md](docs/
 | A model | reasoning | local **or** cloud — [docs/SETUP-LLM.md](docs/SETUP-LLM.md) |
 | Home Assistant | devices | optional; demo and desktop tools work without it |
 | Chrome or Edge | account switching | one isolated profile per person |
+| Docker 24+ | the one-container install | optional; Docker Desktop, WSL2 or a Linux host |
 
 ## Install (30 minutes, once)
 
-Five steps, each with its own guide and a checkpoint. Do them in order; do not skip
-step 1's "one clean chat" check.
+Two ways in. **With Docker** the whole control plane is one container and one
+folder — pull the image, `steward init` inside it, `docker compose up -d`:
+[SETUP-DOCKER.md](docs/SETUP-DOCKER.md). It works the same on Docker Desktop for
+Windows and macOS, on Linux and inside WSL2. The catch is the same one the design
+already names: a container has no desktop session, so opening *your* signed-in
+Chrome still needs Hermes on the machine whose screen people use.
+
+**Without Docker**, five steps, each with its own guide and a checkpoint. Do them
+in order; do not skip step 1's "one clean chat" check.
 
 | # | Step | Guide | Verify with |
 |---|---|---|---|
@@ -124,6 +132,14 @@ step 1's "one clean chat" check.
 | 3 | Home Assistant + a long-lived token (optional) | [SETUP-HOME-ASSISTANT.md](docs/SETUP-HOME-ASSISTANT.md) | `curl` returns states |
 | 4 | Install Steward, describe your people, enrol | [SETUP-STEWARD.md](docs/SETUP-STEWARD.md) | `steward doctor` passes |
 | 5 | Run the full demo | [DEMO.md](docs/DEMO.md) | "open my YouTube" works |
+
+```bash
+# the Docker path, in four lines, no Python on the host
+docker pull ghcr.io/rdxhemadri/steward:latest   # private package: docker login ghcr.io
+mkdir -p var
+docker compose run --rm -it steward steward init
+docker compose up -d && curl -s http://127.0.0.1:8790/healthz
+```
 
 The whole customer-facing configuration is one file (`steward.yaml`) plus one
 secret (`STEWARD_TOKEN`, generated for you). `steward init` writes the Hermes
@@ -187,10 +203,10 @@ tests/                 fusion, policy, adapters, config, actions, server, hermes
 
 ## Status
 
-Verified in this repository's test suite and by four CI workflows on real
+Verified in this repository's test suite and by five CI workflows on real
 hardware you do not own:
 
-* **125 tests pass**; `ruff check src tests tools scripts` is clean; `python -m build --wheel`
+* **128 tests pass**; `ruff check src tests tools scripts` is clean; `python -m build --wheel`
   produces a wheel containing the plugin, the MCP modules and the example site.
 * `python tools/smoke.py` passes all 13 checks: real daemon over HTTP (auth,
   ingest, a refusal, the audit trail) and all three MCP servers over stdio.
@@ -218,6 +234,10 @@ On real hardware, in the cloud, free ([details](docs/LAB.md)):
   end to end and the audit row names it.
 * **Soak** (`soak.yml`): hours of steady load, sampling resident memory, open
   descriptors, WAL size and p95 every round.
+* **Container** (`docker.yml`): the published image is built, then used the way
+  [SETUP-DOCKER.md](docs/SETUP-DOCKER.md) says to use it — `steward init` inside
+  the container, the daemon healthy on the published port, `401` without the
+  token, files in the volume owned by the calling user.
 
 **Still needs the customer's own site:** a physical microphone in a real room, a
 Zigbee/Z-Wave stick and its devices, browser profiles that are signed in, and a
@@ -237,6 +257,7 @@ Start at [docs/README.md](docs/README.md) — a one-screen index of every guide.
 | [SETUP-LLM](docs/SETUP-LLM.md) | local and cloud models, hardware, context length |
 | [SETUP-HOME-ASSISTANT](docs/SETUP-HOME-ASSISTANT.md) | a hub, a token, demo entities without hardware |
 | [SETUP-STEWARD](docs/SETUP-STEWARD.md) | people, enrolment, daemon, service install |
+| [SETUP-DOCKER](docs/SETUP-DOCKER.md) | the one-container install: Windows, macOS, Linux, WSL2 |
 | [DEMO](docs/DEMO.md) | 90-second, 10-minute and "no hardware" demos |
 | [OPERATIONS](docs/OPERATIONS.md) | keep it running, upgrade it, back it up |
 | [TROUBLESHOOTING](docs/TROUBLESHOOTING.md) | symptom → cause → fix, by layer |

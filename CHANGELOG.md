@@ -4,6 +4,40 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [Unreleased]
+
+A container install that is the same on Windows, macOS, Linux and WSL2, and the
+radio bug the new lab found.
+
+### Added
+
+* **A Docker install path** ([SETUP-DOCKER.md](docs/SETUP-DOCKER.md)). One image,
+one `var/` volume holding the config, the SQLite database and the Hermes
+profiles. `steward init` runs inside the container, the entrypoint loads
+`/data/.env` so compose needs no env file, and it remaps the container user to
+`STEWARD_UID`/`STEWARD_GID` so the host can read and delete everything it wrote.
+Multi-stage build (wheels, no compiler at runtime), non-root, `HEALTHCHECK` on
+`/healthz`, OCI labels, `.dockerignore` that keeps secrets and state out. The
+optional `hermes` compose profile runs the harness against the same directory.
+* **`docker.yml`**: builds the image, uses it as the docs say to (`init` inside
+the container, daemon healthy, `401` without the token, volume files owned by the
+caller, image under 400 MiB), and publishes to GHCR on `main` and tags.
+* `Makefile`: `docker-build`, `docker-init`, `docker-up`, `docker-check`.
+
+### Fixed
+
+* **The radio bridge published nothing on a real broker.** `on_connect` tested
+`reason_code != 0`, and paho 2.x passes a `ReasonCode` that never compares equal
+to an int — so a clean CONNACK looked like a refusal, the bridge returned before
+subscribing, and every discovery message was skipped. The stub passed `0`, so the
+unit test agreed with the bug. A fake `ReasonCode` with an `is_failure` flag now
+covers both branches.
+* **Identity read the whole signal window on every request.** Fusion now takes
+only the newest `identity.max_signals` rows (default 500) out of the 15-minute
+window, which stops throughput decaying as the table fills.
+* **Steady load degraded the daemon.** The soak run showed 126 → 24 req/s and
+p95 136 → 804 ms over 25 minutes; the window scan above was the cause.
+
 ## [0.2.3] — 2026-11-30
 
 A lab that tests the thing clients actually care about, and the concurrency bug

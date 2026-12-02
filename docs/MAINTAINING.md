@@ -32,7 +32,7 @@ make test && make lint
 
 ### The workflows that use real hardware
 
-Four of them, each answering a question doubles cannot. None is part of the
+Five of them, each answering a question doubles cannot. None is part of the
 required status checks, because each needs minutes and gigabytes, and a red run
 there usually means upstream moved (a new Home Assistant release, a changed demo
 entity, a browser that moved), not that a pull request broke something.
@@ -43,6 +43,7 @@ entity, a browser that moved), not that a pull request broke something.
 | `platform.yml` | Windows and macOS kernels, real Chrome, `quser`, PowerShell focus? | on demand + weekly |
 | `voice.yml` | live 16 kHz capture and real speaker separation? | on demand + weekly |
 | `soak.yml` | still healthy in hour three: RSS, descriptors, WAL, p95? | on demand + weekly |
+| `docker.yml` | does the image the docs tell people to pull actually install and run? | every push touching `src/`, `Dockerfile`, compose; publishes to GHCR on `main` and tags |
 
 See [LAB.md](LAB.md) for what each one does and what it still cannot prove.
 `integration.yml` is the answer to "the unit tests use doubles, so how do you

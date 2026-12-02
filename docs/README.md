@@ -13,6 +13,7 @@ step. If a check fails, stop — the next guide assumes the previous one passed.
 | pick and wire a model (local or cloud) | [SETUP-LLM.md](SETUP-LLM.md) | 5–20 min |
 | connect lights, plugs, scenes | [SETUP-HOME-ASSISTANT.md](SETUP-HOME-ASSISTANT.md) | 20 min |
 | describe my people and enrol them | [SETUP-STEWARD.md](SETUP-STEWARD.md) | 10 min |
+| install the control plane in one container | [SETUP-DOCKER.md](SETUP-DOCKER.md) | 10 min |
 | demo it to someone else | [DEMO.md](DEMO.md) | 10 min |
 | keep it running after the demo | [OPERATIONS.md](OPERATIONS.md) | 15 min |
 | fix something that broke | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | — |

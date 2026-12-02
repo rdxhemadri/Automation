@@ -30,6 +30,13 @@ class ConfigError(ValueError):
 class IdentitySettings:
     half_life_seconds: float = 90.0
     max_age_seconds: float = 900.0
+    # Fusion reads the newest signals in the window, not every one of them. A
+    # signal 15 minutes old contributes ~0.1 % of the weight of a fresh one with
+    # a 90 s half-life, so the tail above this bound cannot change a decision —
+    # but it can turn a 24/7 daemon into a database scan. A household produces a
+    # few signals a minute; 500 is hours of evidence and a hard ceiling on work
+    # per request.
+    max_signals: int = 500
     confident_margin: float = 1.5
     confident_floor: float = 2.0
     candidate_floor: float = 1.0
@@ -151,6 +158,7 @@ def parse_config(raw: dict[str, Any], path: Path | None = None) -> Config:
     identity = IdentitySettings(
         half_life_seconds=float(ident_raw.get("half_life_seconds", 90)),
         max_age_seconds=float(ident_raw.get("max_age_seconds", 900)),
+        max_signals=int(ident_raw.get("max_signals", 500)),
         confident_margin=float(ident_raw.get("confident_margin", 1.5)),
         confident_floor=float(ident_raw.get("confident_floor", 2.0)),
         candidate_floor=float(ident_raw.get("candidate_floor", 1.0)),

@@ -36,6 +36,11 @@ curl -s http://127.0.0.1:8790/healthz
 | `pip install -e ".[voice]"` fails on torch | no wheel for that platform/Python | use Python 3.10–3.12; install without `[voice]` first |
 | `error: Microsoft Visual C++ 14.0 required` | building a source-only dependency | install "Build Tools for Visual Studio", or use a prebuilt wheel |
 | `uv build` cannot find README | building from a partial checkout | build from the repo root |
+| `unauthorized: authentication required` pulling the image | GHCR package is private | `docker login ghcr.io` with a `read:packages` token |
+| container restarts in a loop, log says `STEWARD_TOKEN` | no `/data/.env` yet | `docker compose run --rm -it steward steward init` |
+| `docker compose` cannot find `var/` or the config | compose run outside the checkout | `cd` into the repo, or pass `-f /path/docker-compose.yml` |
+| files in `var/` owned by root | bind mount, no uid mapping (Linux/WSL2 only) | `STEWARD_UID=$(id -u) STEWARD_GID=$(id -g) docker compose up -d --force-recreate` |
+| `docker compose exec` says no such service | profile or wrong project | `docker compose ps`, `docker compose --profile hermes ps` |
 
 ---
 
@@ -54,6 +59,10 @@ curl -s http://127.0.0.1:8790/healthz
 | Tool calls arrive as plain text | server-side tool parser | set the model's tool parser in vLLM/llama.cpp; not a Steward bug |
 
 Deep dive: [SETUP-LLM.md](SETUP-LLM.md).
+
+Container installs: [SETUP-DOCKER.md](SETUP-DOCKER.md#when-it-does-not-work) has
+the same table for image pulls, volumes, uid mapping and `host.docker.internal`
+(inside a container, `localhost` is the container, not your Home Assistant).
 
 ---
 

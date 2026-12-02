@@ -181,12 +181,26 @@ def record_signal(conn: sqlite3.Connection, sig: dict[str, Any]) -> None:
     conn.commit()
 
 
-def recent_signals(conn: sqlite3.Connection, max_age: float, now: float | None = None) -> list[dict[str, Any]]:
+def recent_signals(
+    conn: sqlite3.Connection,
+    max_age: float,
+    now: float | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Newest signals inside the window, optionally only the newest ``limit``.
+
+    ``limit`` bounds the work a single identity read can do. Without it, a busy
+    site makes every request scan the whole 15-minute window: measured at 8
+    clients, throughput fell from 126 req/s to 24 req/s over 25 minutes and p95
+    went from 136 ms to 804 ms, purely from reading and parsing the window.
+    """
     now = time.time() if now is None else now
-    rows = conn.execute(
-        "SELECT at, kind, person, score, source, meta FROM signals WHERE at >= ? ORDER BY at DESC",
-        (now - max_age,),
-    ).fetchall()
+    sql = "SELECT at, kind, person, score, source, meta FROM signals WHERE at >= ? ORDER BY at DESC"
+    params: tuple = (now - max_age,)
+    if limit is not None:
+        sql += " LIMIT ?"
+        params += (int(limit),)
+    rows = conn.execute(sql, params).fetchall()
     out = []
     for row in rows:
         item = dict(row)

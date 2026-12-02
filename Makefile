@@ -1,7 +1,7 @@
 PY ?= python
 VENV ?= .venv
 
-.PHONY: help install test lint run doctor init demo figures lab-up lab-token lab-test lab-vm stress soak mic voice desktop-check clean
+.PHONY: help install test lint run doctor init demo figures lab-up lab-token lab-test lab-vm stress soak mic voice desktop-check docker-build docker-init docker-up docker-check clean
 
 help:
 	@echo "make install   create .venv and install Steward (with voice extras)"
@@ -17,6 +17,10 @@ help:
 	@echo "make voice     separate three synthesised voices with the real model"
 	@echo "make desktop-check  prove this OS's browser/session/app paths"
 	@echo "make init      guided setup (model, hub, Hermes profiles)"
+	@echo "make docker-build  build the container image locally"
+	@echo "make docker-init   first-run setup inside the container (writes var/)"
+	@echo "make docker-up     start the daemon in Docker (all platforms)"
+	@echo "make docker-check  doctor + healthz + 401 against the running container"
 	@echo "make demo      90-second demo, no hardware needed"
 	@echo "make run       start the identity daemon"
 	@echo "make doctor    verify this install"
@@ -75,6 +79,22 @@ voice:
 
 desktop-check:
 	$(VENV)/bin/python scripts/desktop_check.py
+
+docker-build:
+	docker build -t ghcr.io/rdxhemadri/steward:latest .
+
+docker-init:
+	mkdir -p var
+	docker compose run --rm -it steward steward init
+
+docker-up:
+	docker compose up -d --wait
+
+docker-check:
+	docker compose exec steward steward doctor || true
+	curl -fsS http://127.0.0.1:8790/healthz
+	@code=$$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/v1/identity); \
+	  echo "unauthenticated /v1/identity -> $$code"; test "$$code" = 401
 
 clean:
 	rm -rf .pytest_cache .ruff_cache build dist src/*.egg-info
