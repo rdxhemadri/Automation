@@ -29,14 +29,18 @@ services:
     environment:
       TZ: Etc/UTC
     healthcheck:
-      # First boot with `demo:` plus recorder initialisation takes 2-4 minutes on
-      # a shared runner, so this waits up to ~8 minutes rather than 3. python3 is
-      # guaranteed (Home Assistant is a Python app); busybox wget is the fallback.
+      # Probe the frontend root, not /auth/providers: until the owner account
+      # exists Home Assistant answers that endpoint with HTTP 400
+      # (message_code "onboarding_required"), so a healthcheck that insists on
+      # 200 there marks a perfectly healthy hub unhealthy forever. `/` returns
+      # 200 before and after onboarding. python3 is guaranteed to exist (this is
+      # a Python app); busybox wget is the fallback. First boot with `demo:`
+      # takes 2-4 minutes on a shared runner, hence the generous retries.
       test:
         - CMD-SHELL
         - >-
-          python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8123/auth/providers', timeout=5)"
-          || wget -q -O /dev/null http://127.0.0.1:8123/auth/providers
+          python3 -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8123/', timeout=5)"
+          || wget -q -O /dev/null http://127.0.0.1:8123/
       interval: 5s
       timeout: 10s
       retries: 90

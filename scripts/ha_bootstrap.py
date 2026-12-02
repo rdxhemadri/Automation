@@ -64,11 +64,18 @@ def _json(body: str) -> dict:
 
 
 def wait_for_home_assistant(base: str, timeout: float = 180.0) -> bool:
+    """Wait for a hub that is up — onboarding finished or not.
+
+    A fresh instance answers ``/auth/providers`` with HTTP 400 and
+    ``message_code: "onboarding_required"`` (Home Assistant 2026.x). Waiting for
+    a 200 there would spin until the timeout on a hub that is ready to onboard,
+    which is exactly the hub this script exists for.
+    """
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            status, _ = request(base, "/auth/providers", timeout=5.0)
-            if status == 200:
+            status, body = request(base, "/auth/providers", timeout=5.0)
+            if status == 200 or body.get("message_code") == "onboarding_required":
                 return True
         except (urllib.error.URLError, OSError):
             pass
