@@ -1,7 +1,7 @@
 PY ?= python
 VENV ?= .venv
 
-.PHONY: help install test lint run doctor init demo figures lab-up lab-token lab-test stress clean
+.PHONY: help install test lint run doctor init demo figures lab-up lab-token lab-test lab-vm stress clean
 
 help:
 	@echo "make install   create .venv and install Steward (with voice extras)"
@@ -11,6 +11,7 @@ help:
 	@echo "make lab-up    start real Home Assistant + Ollama in Docker (free, local)"
 	@echo "make lab-test  real-stack integration suite against them (needs Xvfb)"
 	@echo "make stress    load-test a running daemon"
+	@echo "make lab-vm    run the whole lab on this (VM) machine, end to end"
 	@echo "make init      guided setup (model, hub, Hermes profiles)"
 	@echo "make demo      90-second demo, no hardware needed"
 	@echo "make run       start the identity daemon"
@@ -54,6 +55,10 @@ lab-test:
 
 stress:
 	$(VENV)/bin/python scripts/stress.py --concurrency 24 --requests 2400 --max-p95 400
+
+# For a throwaway VM or a cloud box, not a developer laptop: installs packages.
+lab-vm:
+	bash scripts/lab_vm.sh
 
 clean:
 	rm -rf .pytest_cache .ruff_cache build dist src/*.egg-info

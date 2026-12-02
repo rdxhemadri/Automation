@@ -70,29 +70,28 @@ Two caveats that cost people a day:
   and on A1 memory < 20 %) can be reclaimed. The load test below is also a
   keep-alive.
 
+Create the instance with *Ubuntu 24.04*, shape `VM.Standard.A1.Flex` at 2 OCPU /
+12 GB (the whole allowance), and paste `deploy/lab/oracle-cloud-init.yaml` into
+**Show advanced options → Initialization script**. Open no ports: the whole lab
+is loopback-only and you reach it over SSH.
+
+Then one script does what the CI job does:
+
 ```bash
-# On the VM (Ubuntu 24.04 image, Docker installed):
-sudo apt-get update && sudo apt-get install -y git python3-venv
 git clone https://github.com/rdxhemadri/Automation.git && cd Automation
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e ".[dev,lab]"
-
-# 1. the real device plane + a real model server
-docker compose -f deploy/lab/docker-compose.yml --profile llm up -d --wait homeassistant ollama
-docker compose -f deploy/lab/docker-compose.yml --profile llm run --rm ollama-pull
-
-# 2. a hub token without a browser
-eval "$(python scripts/ha_bootstrap.py)"
-
-# 3. the full suite (add a display for the desktop plane)
-sudo apt-get install -y xvfb x11-utils chromium-browser
-STEWARD_INTEGRATION=1 xvfb-run -a pytest tests/integration -q -ra
-
-# 4. load
-STEWARD_TOKEN=$(grep ^STEWARD_TOKEN .env | cut -d= -f2)
-steward run --config steward.example.yaml --port 8790 &
-python scripts/stress.py --concurrency 32 --requests 6000 --max-p95 400
+./scripts/lab_vm.sh                 # installs, runs the suite and the load test
+./scripts/lab_vm.sh --keep          # same, but leave the lab containers up
 ```
+
+It installs Docker, Chromium and Xvfb, builds the venv, starts the real Home
+Assistant and Ollama, onboards the hub, runs `tests/integration` under `xvfb-run`,
+load-tests a real daemon at 32 clients / 6000 requests, and runs `doctor` against
+the real hub. Exit code 0 means all of it passed.
+
+On arm64 there is no Google Chrome build: the script installs Chromium, which
+`adapters/browser.py` looks for at `/usr/bin/chromium`, `/usr/bin/chromium-browser`
+and `/snap/bin/chromium`. That is the same browser engine the suite needs; the
+only thing it cannot test is Chrome-specific profile behaviour on arm.
 
 To leave it running as a service, use the unit in `examples/systemd/steward.service`
 and point `STEWARD_CONFIG` at a `steward.yaml` whose `home_assistant.url` is

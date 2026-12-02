@@ -1,0 +1,25 @@
+#cloud-config
+# Paste this into "Show advanced options → Initialization script" when creating
+# the Oracle Cloud Always Free instance, so `scripts/lab_vm.sh` has nothing left
+# to install. If you use a plain Ubuntu image instead, the script installs the
+# same packages itself; this only makes the first run faster.
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - python3
+  - python3-venv
+  - python3-pip
+  - xvfb
+  - x11-utils
+  - docker.io
+  - docker-compose-v2
+
+runcmd:
+  - [ sh, -c, "usermod -aG docker ubuntu || true" ]
+  # arm64 images have no Chrome; Chromium is what Steward looks for anyway.
+  - [ sh, -c, "snap install chromium || apt-get install -y chromium-browser" ]
+  - [ sh, -c, "touch /tmp/lab-cloud-init-done" ]
+
+final_message: "Steward lab host ready after $UPTIME seconds"
