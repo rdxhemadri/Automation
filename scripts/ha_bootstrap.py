@@ -216,19 +216,57 @@ def configure_mqtt(base: str, token: str, broker: str, port: int = 1883) -> str:
     if status != 200 or not body.get("flow_id"):
         return f"could not start the flow: HTTP {status} {json.dumps(body)[:200]}"
     flow = body["flow_id"]
-    status, body = request(base, f"/api/config/config_entries/flow/{flow}", token=token,
-                           payload={"broker": broker, "port": port})
-    # A broker with TLS wants a second, empty confirmation step.
-    if body.get("type") == "form" and not body.get("errors"):
+    payload: dict = {"broker": broker, "port": port}
+    # The flow has as many steps as this build wants (broker, then
+    # ``other_settings``, which asks about discovery). Each step publishes its
+    # own schema, so answer it from the schema instead of guessing: required
+    # fields without a default get a type-appropriate value, everything with a
+    # default keeps it.
+    for _ in range(6):
         status, body = request(base, f"/api/config/config_entries/flow/{flow}",
-                               token=token, payload={})
-    kind = body.get("type")
-    if kind == "create_entry":
-        return "created"
-    if kind == "abort":
-        reason = body.get("reason")
-        return "already configured" if reason == "single_instance_allowed" else f"aborted: {reason}"
-    return f"unexpected answer: HTTP {status} {json.dumps(body)[:300]}"
+                               token=token, payload=payload)
+        kind = body.get("type")
+        if kind == "create_entry":
+            return "created"
+        if kind == "abort":
+            reason = body.get("reason")
+            return ("already configured" if reason == "single_instance_allowed"
+                    else f"aborted: {reason}")
+        if kind != "form":
+            return f"unexpected answer: HTTP {status} {json.dumps(body)[:300]}"
+        if body.get("errors"):
+            return (f"step {body.get('step_id')} rejected the values: "
+                    f"{json.dumps(body['errors'])[:200]}")
+        payload = schema_payload(body.get("data_schema") or [])
+    return "the config flow would not settle"
+
+
+def schema_payload(schema: list) -> dict:
+    """Turn a flow's ``data_schema`` into a submit payload.
+
+    Home Assistant publishes each step's schema as JSON; sending the defaults
+    back is what the UI does when the operator presses Submit without editing.
+    """
+    payload: dict = {}
+    for field in schema:
+        if not isinstance(field, dict) or not field.get("name"):
+            continue
+        name = field["name"]
+        if "default" in field:
+            payload[name] = field["default"]
+            continue
+        if field.get("optional"):
+            continue
+        kind = field.get("type")
+        if kind == "boolean":
+            payload[name] = True
+        elif kind in ("integer", "float"):
+            payload[name] = 0
+        elif field.get("type") == "select" and field.get("options"):
+            payload[name] = field["options"][0]
+        else:
+            payload[name] = ""
+    return payload
 
 
 def main() -> int:
@@ -253,6 +291,11 @@ def main() -> int:
     if args.mqtt_broker:
         result = configure_mqtt(base, token, args.mqtt_broker, args.mqtt_port)
         print(f"# mqtt broker {args.mqtt_broker}:{args.mqtt_port}: {result}", file=sys.stderr)
+        if result not in ("created", "already configured"):
+            # The radio path is optional for the rest of the lab, but a silent
+            # half-configured hub is worse than a loud note.
+            print("# warning: MQTT is not configured; radio-path tests will skip",
+                  file=sys.stderr)
     print(f"export HA_URL={base}")
     print(f"export HA_TOKEN={token}")
     return 0
