@@ -32,6 +32,11 @@ to an int — so a clean CONNACK looked like a refusal, the bridge returned befo
 subscribing, and every discovery message was skipped. The stub passed `0`, so the
 unit test agreed with the bug. A fake `ReasonCode` with an `is_failure` flag now
 covers both branches.
+* **The simulated radio devices had doubled entity ids.** A device name plus an
+  entity name made Home Assistant serve `light.hall_lamp_hall_lamp`, so the lab
+  reported a missing device while the hub had it all along. Discovery payloads
+  now set `default_entity_id`, and the test prints what the hub actually has when
+  a device does not appear.
 * **Identity read the whole signal window on every request.** Fusion now takes
 only the newest `identity.max_signals` rows (default 500) out of the 15-minute
 window, which stops throughput decaying as the table fills.

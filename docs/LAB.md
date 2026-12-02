@@ -5,7 +5,7 @@ to a **real** Home Assistant, a **real** model server, a **real** MQTT broker, a
 **real** Chrome, real Windows and macOS kernels, and a **real** database — on
 hardware you do not own, for nothing, with no card on file.
 
-Everything below runs from this repository. Four workflows, four questions.
+Everything below runs from this repository. Five workflows, five questions.
 
 | Layer | What "real" means in the lab | What it still does not prove |
 |---|---|---|
@@ -19,7 +19,7 @@ Everything below runs from this repository. Four workflows, four questions.
 
 ---
 
-## The four workflows
+## The five workflows
 
 | Workflow | Runs on | Answers | Cost |
 |---|---|---|---|
@@ -27,11 +27,12 @@ Everything below runs from this repository. Four workflows, four questions.
 | [`platform.yml`](../.github/workflows/platform.yml) | `windows-latest`, `macos-latest` | do the Windows/macOS code paths work on those kernels? | ~6 min ×2 / ×10 |
 | [`voice.yml`](../.github/workflows/voice.yml) | `ubuntu-24.04` | does the voice pipeline separate speakers, and does a live capture arrive intact? | ~12 min |
 | [`soak.yml`](../.github/workflows/soak.yml) | `ubuntu-24.04` | does it still behave in hour three? | 90 min default, 335 max |
+| [`docker.yml`](../.github/workflows/docker.yml) | `ubuntu-24.04` | does the image the docs tell people to pull install and run? | ~4 min, per push touching `src/` |
 
 GitHub Free gives private repositories about **2,000 Linux-equivalent minutes a
 month** ($12 of compute since 28 October 2026); Windows counts double, macOS ten
-times. A week of all four (integration 10, platform 6×12, voice 12, soak 90) is
-roughly **180 minutes**, about 800 a month — comfortable, which is why the
+times. A week of all five (integration 10, platform 6×12, voice 12, soak 90,
+docker 4 × every push) is roughly **180 minutes plus pushes**, about 900 a month — comfortable, which is why the
 workflows are weekly and manual rather than per-push. Public repositories are
 free and unlimited; that is the cheapest way to keep this green.
 
@@ -44,17 +45,22 @@ daemon with 24 concurrent clients. It also runs weekly so Home Assistant image
 drift shows up as a red build instead of a client complaint.
 
 What a green run actually printed on 2 December 2026 (run
-[`46826869862`](https://github.com/rdxhemadri/Automation/actions/runs/46826869862),
-commit `b444129`, `ubuntu-24.04`, 4 vCPU / 16 GB):
+[`46844593949`](https://github.com/rdxhemadri/Automation/actions/runs/46844593949),
+`ubuntu-24.04`, 4 vCPU / 16 GB):
 
 ```
 HA says: API running.
-doctor: [PASS] home assistant   122 entities          (real demo house)
+doctor: [PASS] home assistant   124 entities          (real demo house + 2 radio devices)
 doctor: [PASS] browser binary   /usr/bin/google-chrome
-tests:  10 passed in 4.04s      real hub, real model, real Chrome, real MCP
-load:   2400 requests in 12.9s  (186 req/s)
-        p50 110ms   p95 248ms   p99 344ms   max 542ms   0 failures
+tests:  14 passed in 4.12s      real hub, real model, real Chrome, real MQTT, real MCP
+load:   2400 requests in 7.6s   (314 req/s)
+        p50 65ms   p95 144ms   p99 191ms   max 285ms   0 failures
 ```
+
+The three radio tests are in that count: the simulated coordinator announces a
+lamp and a plug over MQTT discovery, the hub creates the entities, Steward reads
+them in the same state dump as the demo house, toggles the lamp through the
+broker and back, and the audit row names the entity.
 
 The run before it, same workflow and same code path, measured 218 req/s with
 p95 215 ms: a shared runner varies by ~15 %, which is why the gate is 400 ms and
@@ -117,6 +123,34 @@ slack) and no more than 24 extra descriptors; a JSON artifact of every round is
 kept for 30 days. Default 90 minutes, `minutes: 335` for the longest run a
 GitHub job allows.
 
+### E — the container image
+
+`docker.yml` is the only lab that runs on every push: the image is the install
+path most people will take, so it gets tested like code. It builds the
+multi-stage image, then uses it exactly as [`SETUP-DOCKER.md`](SETUP-DOCKER.md)
+says to:
+
+```
+size:      173 MiB          (gate: 400)
+user:      10001            (non-root, /data writable)
+init:      steward init --yes inside the container
+           -> /data/steward.yaml, /data/.env with a generated token,
+              /data/hermes/profiles/{arjun,priya,guest}
+doctor:    config, database, token, mcp, three profiles PASS
+run:       daemon healthy on the published port
+           /healthz 200 · /v1/identity 401 without token · 200 with it
+ownership: a file created in the volume belongs to the calling uid
+compose:   `docker compose up -d --wait` healthy, then down
+```
+
+On `main` and on tags the same job publishes `ghcr.io/rdxhemadri/steward`. The
+package inherits the repository's visibility, so pulling it needs
+`docker login ghcr.io` with a `read:packages` token.
+
+What it cannot prove is the same thing the platform lab cannot: a container has
+no desktop session, so browser profiles and app launch are exercised on Windows
+and macOS, not here.
+
 ---
 
 ## The radio path: what software can and cannot stand in for
@@ -152,7 +186,7 @@ anyway — that is where the bulbs are.
 
 Oracle Cloud Always Free is still the best persistent lab: root, systemd, Docker,
 a public IP, no expiry. **It requires card verification at signup**, so it is not
-an option for everyone — skip it if it is not for you; the four workflows above
+an option for everyone — skip it if it is not for you; the five workflows above
 already cover the code.
 
 | Resource | Always Free allowance (November 2026) |

@@ -206,7 +206,7 @@ tests/                 fusion, policy, adapters, config, actions, server, hermes
 Verified in this repository's test suite and by five CI workflows on real
 hardware you do not own:
 
-* **128 tests pass**; `ruff check src tests tools scripts` is clean; `python -m build --wheel`
+* **129 tests pass**; `ruff check src tests tools scripts` is clean; `python -m build --wheel`
   produces a wheel containing the plugin, the MCP modules and the example site.
 * `python tools/smoke.py` passes all 13 checks: real daemon over HTTP (auth,
   ingest, a refusal, the audit trail) and all three MCP servers over stdio.
@@ -221,9 +221,9 @@ hardware you do not own:
 
 On real hardware, in the cloud, free ([details](docs/LAB.md)):
 
-* **Real stack** (`integration.yml`): a real Home Assistant (122 entities), a real
+* **Real stack** (`integration.yml`): a real Home Assistant (124 entities), a real
   Ollama, a real Mosquitto, real Chrome under Xvfb, a real MCP stdio handshake.
-  2,400 requests at 186 req/s, p95 248 ms, zero failures.
+  2,400 requests at 314 req/s, p95 144 ms, zero failures.
 * **Windows and macOS** (`platform.yml`): `quser` and PowerShell `AppActivate` on
   Windows Server 2025, `open -a` and the console login on macOS 26, two real
   Chrome profiles written to disk on both, and a real daemon on each filesystem.
@@ -234,7 +234,7 @@ On real hardware, in the cloud, free ([details](docs/LAB.md)):
   end to end and the audit row names it.
 * **Soak** (`soak.yml`): hours of steady load, sampling resident memory, open
   descriptors, WAL size and p95 every round.
-* **Container** (`docker.yml`): the published image is built, then used the way
+* **Container** (`docker.yml`): the 173 MiB published image is built, then used the way
   [SETUP-DOCKER.md](docs/SETUP-DOCKER.md) says to use it — `steward init` inside
   the container, the daemon healthy on the published port, `401` without the
   token, files in the volume owned by the calling user.

@@ -169,7 +169,9 @@ jobs:
   publish:
     name: Publish to GHCR
     needs: build
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    # `workflow_dispatch` is here so a failed publish can be retried by hand
+    # without inventing a commit; the branch ref still has to be main or a tag.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
