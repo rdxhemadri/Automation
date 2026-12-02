@@ -111,7 +111,15 @@ jobs:
           test "$code" = 401
           curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:8790/v1/identity
           echo
-          docker inspect --format '{{.State.Health.Status}}' steward | grep -qx healthy
+          # The healthcheck has a 15 s start period; poll instead of sampling once.
+          for i in $(seq 1 45); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' steward)
+            echo "health: $status"
+            [ "$status" = healthy ] && break
+            [ "$status" = unhealthy ] && break
+            sleep 2
+          done
+          test "$status" = healthy
 
       - name: Files the container wrote belong to the caller, not to root
         run: |
