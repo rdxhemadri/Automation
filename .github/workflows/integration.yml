@@ -70,9 +70,23 @@ jobs:
           google-chrome --version
           docker compose -f deploy/lab/docker-compose.yml logs homeassistant | tail -20
 
+      # The published port and the container's own loopback are two different
+      # network namespaces; when they disagree, the failure reads like "the hub
+      # is down" when it is not. This prints both sides before we depend on it.
+      - name: Check the lab from both sides of the container boundary
+        run: |
+          set -x
+          curl -sS -m 10 -o /dev/null -w 'host -> 127.0.0.1:8123: %{http_code}\n' \
+            http://127.0.0.1:8123/ || echo 'host -> 127.0.0.1:8123: unreachable'
+          docker compose -f deploy/lab/docker-compose.yml exec -T homeassistant \
+            python3 -c "import urllib.request as u; print('container -> 127.0.0.1:8123:', u.urlopen('http://127.0.0.1:8123/', timeout=5).status)" || true
+          docker compose -f deploy/lab/docker-compose.yml exec -T homeassistant \
+            sh -c 'cat /proc/net/tcp /proc/net/tcp6' | awk 'NR==1 || $2 ~ /:1FBB$/'
+          docker compose -f deploy/lab/docker-compose.yml ps
+
       - name: Bootstrap Home Assistant (no browser needed)
         run: |
-          eval "$(python scripts/ha_bootstrap.py --base-url http://127.0.0.1:8123)"
+          eval "$(python scripts/ha_bootstrap.py --base-url http://127.0.0.1:8123 --timeout 300)"
           echo "HA_URL=$HA_URL" >> "$GITHUB_ENV"
           echo "HA_TOKEN=$HA_TOKEN" >> "$GITHUB_ENV"
           curl -fsS -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/" \

@@ -63,24 +63,45 @@ def _json(body: str) -> dict:
     return parsed if isinstance(parsed, dict) else {"value": parsed}
 
 
+def _is_ready(status: int, body: dict) -> bool:
+    """Is this the answer of a hub that is up, whether onboarded or not?"""
+    if status == 200:
+        return True
+    if status != 400:
+        return False
+    # Home Assistant 2026.x: 400 with message_code "onboarding_required". Older
+    # builds sent the same condition with only a human-readable message, so the
+    # wording is checked too rather than depending on one build's field.
+    if body.get("message_code") == "onboarding_required":
+        return True
+    return "onboarding" in str(body.get("message", "")).lower()
+
+
 def wait_for_home_assistant(base: str, timeout: float = 180.0) -> bool:
     """Wait for a hub that is up — onboarding finished or not.
 
-    A fresh instance answers ``/auth/providers`` with HTTP 400 and
-    ``message_code: "onboarding_required"`` (Home Assistant 2026.x). Waiting for
-    a 200 there would spin until the timeout on a hub that is ready to onboard,
-    which is exactly the hub this script exists for.
+    A fresh instance answers ``/auth/providers`` with HTTP 400
+    (``onboarding_required``). Waiting for a 200 there would spin until the
+    timeout on a hub that is ready to onboard, which is exactly the hub this
+    script exists for.
     """
+    global _LAST_PROBE
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
             status, body = request(base, "/auth/providers", timeout=5.0)
-            if status == 200 or body.get("message_code") == "onboarding_required":
+            _LAST_PROBE = f"HTTP {status} {body}"
+            if _is_ready(status, body):
                 return True
-        except (urllib.error.URLError, OSError):
-            pass
+        except (urllib.error.URLError, OSError) as exc:
+            _LAST_PROBE = f"{type(exc).__name__}: {exc}"
         time.sleep(2.0)
     return False
+
+
+# What the last readiness probe saw. Printed when the wait times out, so the
+# failure says "403 Forbidden" or "connection refused" instead of "no answer".
+_LAST_PROBE = "no attempt made"
 
 
 def onboard(base: str) -> str:
@@ -191,7 +212,8 @@ def main() -> int:
 
     base = args.base_url.rstrip("/")
     if not wait_for_home_assistant(base, args.timeout):
-        print(f"Home Assistant never answered at {base}", file=sys.stderr)
+        print(f"Home Assistant was not ready at {base} after {args.timeout:.0f}s.\n"
+              f"last probe: {_LAST_PROBE}", file=sys.stderr)
         return 2
 
     token = onboard(base)

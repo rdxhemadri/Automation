@@ -33,6 +33,12 @@ class _Hub(BaseHTTPRequestHandler):
                 "message_code": "onboarding_required",
             }).encode()
             status = 400
+        elif self.mode == "onboarding_old":
+            # Builds that send only the human-readable message.
+            body = json.dumps({"message": "Onboarding not finished"}).encode()
+            status = 400
+        elif self.mode == "forbidden":
+            body, status = json.dumps({"message": "Forbidden"}).encode(), 403
         else:
             body, status = b'[{"name": "Local", "id": null}]', 200
         self.send_response(status)
@@ -67,6 +73,17 @@ def test_onboarded_hub_counts_as_ready(hub):
     _Hub.mode = "onboarded"
     base = f"http://127.0.0.1:{hub.server_port}"
     assert ha_bootstrap.wait_for_home_assistant(base, timeout=5) is True
+
+
+def test_older_builds_message_only_body_is_ready(hub):
+    _Hub.mode = "onboarding_old"
+    base = f"http://127.0.0.1:{hub.server_port}"
+    assert ha_bootstrap.wait_for_home_assistant(base, timeout=5) is True
+
+
+def test_other_error_is_not_mistaken_for_ready():
+    assert ha_bootstrap._is_ready(403, {"message": "Forbidden"}) is False
+    assert ha_bootstrap._is_ready(500, {"message": "onboarding"}) is False
 
 
 def test_nothing_listening_is_not_ready():
