@@ -96,7 +96,8 @@ jobs:
         run: |
           token=$(sed -n 's/^STEWARD_TOKEN=//p' var/.env | tail -1)
           test -n "$token"
-          docker run -d --name steward -v "$PWD/var:/data" \
+          # Not `steward`: that name belongs to the compose service used later.
+          docker run -d --name steward-api -v "$PWD/var:/data" \
             -e STEWARD_TOKEN="$token" \
             -e HA_URL=http://host.docker.internal:8123 \
             -p 127.0.0.1:8790:8790 "$IMAGE"
@@ -113,7 +114,7 @@ jobs:
           echo
           # The healthcheck has a 15 s start period; poll instead of sampling once.
           for i in $(seq 1 45); do
-            status=$(docker inspect --format '{{.State.Health.Status}}' steward)
+            status=$(docker inspect --format '{{.State.Health.Status}}' steward-api)
             echo "health: $status"
             [ "$status" = healthy ] && break
             [ "$status" = unhealthy ] && break
@@ -132,6 +133,8 @@ jobs:
       - name: Compose file is valid and starts
         run: |
           docker compose config --quiet
+          # Free the published port from the previous step's container.
+          docker rm -f steward-api >/dev/null 2>&1 || true
           docker compose up -d --no-build --wait
           docker compose ps
           curl -fsS http://127.0.0.1:8790/healthz
@@ -140,7 +143,7 @@ jobs:
       - name: Collect logs
         if: always()
         run: |
-          docker logs steward > container.log 2>&1 || true
+          docker logs steward-api > container.log 2>&1 || true
           docker compose logs --no-color > compose.log 2>&1 || true
           cat container.log
 
@@ -160,7 +163,7 @@ jobs:
       - name: Stop containers
         if: always()
         run: |
-          docker rm -f steward >/dev/null 2>&1 || true
+          docker rm -f steward-api >/dev/null 2>&1 || true
           docker compose down -v >/dev/null 2>&1 || true
 
   publish:

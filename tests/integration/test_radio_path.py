@@ -71,6 +71,21 @@ def bridge(tmp_path_factory):
             proc.kill()
 
 
+def _hub_candidates(ha) -> list[str]:
+    """What the hub actually has, so a timeout says what is missing.
+
+    "the lamp never appeared" cost three runs when the real answer was "it
+    appeared as light.hall_lamp_2" or "the entity is unavailable".
+    """
+    with suppress(Exception):
+        return sorted(
+            f"{state['entity_id']}={state.get('state')}"
+            for state in ha.states()
+            if any(word in state["entity_id"] for word in ("hall", "kitchen", "lab"))
+        )
+    return ["(could not read states from the hub)"]
+
+
 def _wait_for_state(ha, entity_id: str, wanted: str, timeout: float = 30.0) -> bool:
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -81,6 +96,7 @@ def _wait_for_state(ha, entity_id: str, wanted: str, timeout: float = 30.0) -> b
             if str(ha.state(entity_id).get("state")) == wanted:
                 return True
         time.sleep(0.5)
+    print(f"hub has no {entity_id}={wanted}; candidates: {_hub_candidates(ha)}")
     return False
 
 
@@ -92,9 +108,9 @@ def test_a_bridge_device_reaches_the_hub(bridge, ha):
     assert power["attributes"].get("unit_of_measurement") == "W"
 
 
-def test_a_radio_device_is_readable_as_an_entity(daemon_http, states):
+def test_a_radio_device_is_readable_as_an_entity(daemon_http, ha):
     """The daemon sees the bridge's devices in the same state dump as the demo house."""
-    assert any(state["entity_id"] == LIGHT for state in states)
+    assert any(state["entity_id"] == LIGHT for state in ha.states()), _hub_candidates(ha)
     status, body = daemon_http("/v1/actions", {"action": "home.read", "person_id": "arjun"})
     assert status == 200 and body["ok"], body
     assert LIGHT in body["data"]["summary"]
