@@ -203,11 +203,42 @@ def _long_lived_token(base: str, access_token: str) -> str | None:
         return None
 
 
+def configure_mqtt(base: str, token: str, broker: str, port: int = 1883) -> str:
+    """Add a broker through the config-entry API.
+
+    Home Assistant removed YAML setup for MQTT (a ``mqtt:`` block now fails with
+    "'broker' is an invalid option"), so the hub is configured the way the UI
+    configures it: start the flow, submit the broker, let it create the entry.
+    Then discovery works, which is how a real zigbee2mqtt install appears.
+    """
+    status, body = request(base, "/api/config/config_entries/flow", token=token,
+                           payload={"handler": "mqtt"})
+    if status != 200 or not body.get("flow_id"):
+        return f"could not start the flow: HTTP {status} {json.dumps(body)[:200]}"
+    flow = body["flow_id"]
+    status, body = request(base, f"/api/config/config_entries/flow/{flow}", token=token,
+                           payload={"broker": broker, "port": port})
+    # A broker with TLS wants a second, empty confirmation step.
+    if body.get("type") == "form" and not body.get("errors"):
+        status, body = request(base, f"/api/config/config_entries/flow/{flow}",
+                               token=token, payload={})
+    kind = body.get("type")
+    if kind == "create_entry":
+        return "created"
+    if kind == "abort":
+        reason = body.get("reason")
+        return "already configured" if reason == "single_instance_allowed" else f"aborted: {reason}"
+    return f"unexpected answer: HTTP {status} {json.dumps(body)[:300]}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Bootstrap a headless Home Assistant")
     parser.add_argument("--base-url", default="http://127.0.0.1:8123")
     parser.add_argument("--timeout", type=float, default=180.0)
     parser.add_argument("--quiet", action="store_true", help="print only HA_URL/HA_TOKEN")
+    parser.add_argument("--mqtt-broker", default="",
+                        help="also add this MQTT broker as a config entry (e.g. mosquitto)")
+    parser.add_argument("--mqtt-port", type=int, default=1883)
     args = parser.parse_args()
 
     base = args.base_url.rstrip("/")
@@ -219,6 +250,9 @@ def main() -> int:
     token = onboard(base)
     if not args.quiet:
         print(f"# Home Assistant ready at {base}", file=sys.stderr)
+    if args.mqtt_broker:
+        result = configure_mqtt(base, token, args.mqtt_broker, args.mqtt_port)
+        print(f"# mqtt broker {args.mqtt_broker}:{args.mqtt_port}: {result}", file=sys.stderr)
     print(f"export HA_URL={base}")
     print(f"export HA_TOKEN={token}")
     return 0

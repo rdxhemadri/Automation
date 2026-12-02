@@ -48,6 +48,42 @@ DEVICES: dict[str, dict] = {
     "kitchen_plug": {"state": "ON", "power": 42.5},
 }
 
+# MQTT discovery, published retained exactly as zigbee2mqtt does it. Home
+# Assistant 2026 removed YAML setup for the MQTT integration, so this is not a
+# convenience: it is the only way a bridge announces a device.
+DISCOVERY: dict[str, dict] = {
+    "homeassistant/light/hall_lamp/config": {
+        "name": "Hall lamp",
+        "unique_id": "lab_hall_lamp",
+        "state_topic": f"{BASE}/hall_lamp/state",
+        "command_topic": f"{BASE}/hall_lamp/set",
+        "payload_on": "ON",
+        "payload_off": "OFF",
+        "availability_topic": f"{BASE}/bridge/state",
+        "device": {
+            "identifiers": ["lab_hall_lamp"],
+            "name": "Hall lamp",
+            "manufacturer": "Steward Lab",
+            "model": "Simulated Zigbee plug",
+        },
+    },
+    "homeassistant/sensor/kitchen_plug_power/config": {
+        "name": "Kitchen plug power",
+        "unique_id": "lab_kitchen_plug_power",
+        "state_topic": f"{BASE}/kitchen_plug/power",
+        "unit_of_measurement": "W",
+        "device_class": "power",
+        "state_class": "measurement",
+        "availability_topic": f"{BASE}/bridge/state",
+        "device": {
+            "identifiers": ["lab_kitchen_plug"],
+            "name": "Kitchen plug",
+            "manufacturer": "Steward Lab",
+            "model": "Simulated Zigbee plug",
+        },
+    },
+}
+
 LOG_LINES: list[str] = []
 LOG_PATH: Path | None = None
 
@@ -82,13 +118,15 @@ def on_connect(client, _userdata, _flags, reason_code, _properties=None) -> None
         qos=1,
         retain=True,
     )
+    for topic, payload in DISCOVERY.items():
+        client.publish(topic, json.dumps(payload), qos=1, retain=True)
     for device, props in DEVICES.items():
         publish_state(client, device)
         for name, value in props.items():
             if name == "state":
                 continue
             client.publish(f"{BASE}/{device}/{name}", str(value), qos=1, retain=True)
-    log(f"connected; {len(DEVICES)} devices on the network", None)
+    log(f"connected; {len(DEVICES)} devices announced on the network", None)
 
 
 def on_message(client, _userdata, message) -> None:

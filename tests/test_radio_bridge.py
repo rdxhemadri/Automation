@@ -94,3 +94,16 @@ def test_connect_publishes_retained_state_for_every_device():
     info = next(payload for topic, payload, _ in client.published
                 if topic == "zigbee2mqtt/bridge/info")
     assert "simulated" in json.loads(info)["note"]
+
+
+def test_devices_are_announced_with_discovery():
+    """Without this the hub has no entity to control, only topics to ignore."""
+    client = StubClient()
+    radio_bridge.on_connect(client, None, None, 0)
+    announced = {topic: json.loads(payload) for topic, payload, retain in client.published
+                 if topic.startswith("homeassistant/") and retain}
+    assert set(announced) == set(radio_bridge.DISCOVERY)
+    light = announced["homeassistant/light/hall_lamp/config"]
+    assert light["command_topic"] == "zigbee2mqtt/hall_lamp/set"
+    assert light["state_topic"] == "zigbee2mqtt/hall_lamp/state"
+    assert light["availability_topic"] == "zigbee2mqtt/bridge/state"
