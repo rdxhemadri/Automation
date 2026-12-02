@@ -195,7 +195,7 @@ def main() -> int:
               f"{row['fds'] if row['fds'] is not None else '-':>5} "
               f"{_mib(row['db_bytes']):>9} "
               f"{row['audit_total'] if row['audit_total'] is not None else '-':>7}"
-              + (f"   (p99 {p99:.0f}ms)" if total else ""))
+              + (f"   (p99 {p99:.0f}ms)" if total else ""), flush=True)
         if row["errors"] and row["statuses"]:
             print(f"      statuses {row['statuses']}")
 

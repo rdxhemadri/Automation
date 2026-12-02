@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import time
 
+import pytest
+
 from steward.cli import main
 
 
@@ -46,6 +48,10 @@ def test_demo_is_repeatable_and_leaves_no_database(tmp_path, monkeypatch, capsys
     assert not (tmp_path / "var" / "steward.db").exists()
 
 
+@pytest.mark.skipif(
+    not hasattr(time, "tzset"),
+    reason="Windows has no time.tzset: TZ cannot be changed inside the process",
+)
 def test_demo_prints_the_same_transcript_at_any_hour(tmp_path, monkeypatch, capsys):
     """Quiet hours follow the wall clock; the demo must not.
 
