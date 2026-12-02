@@ -33,17 +33,21 @@ weekly so Home Assistant image drift shows up as a red build instead of a
 client complaint.
 
 What a green run actually printed on 2 December 2026 (run
-[`46825592992`](https://github.com/rdxhemadri/Automation/actions/runs/46825592992),
-commit `0714030`, `ubuntu-24.04`, 4 vCPU / 16 GB):
+[`46826869862`](https://github.com/rdxhemadri/Automation/actions/runs/46826869862),
+commit `b444129`, `ubuntu-24.04`, 4 vCPU / 16 GB):
 
 ```
 HA says: API running.
 doctor: [PASS] home assistant   122 entities          (real demo house)
 doctor: [PASS] browser binary   /usr/bin/google-chrome
-tests:  10 passed in 2.99s      real hub, real model, real Chrome, real MCP
-load:   2400 requests in 11.0s  (218 req/s)
-        p50 91ms   p95 215ms   p99 272ms   max 373ms   0 failures
+tests:  10 passed in 4.04s      real hub, real model, real Chrome, real MCP
+load:   2400 requests in 12.9s  (186 req/s)
+        p50 110ms   p95 248ms   p99 344ms   max 542ms   0 failures
 ```
+
+The run before it, same workflow and same code path, measured 218 req/s with
+p95 215 ms: a shared runner varies by ~15 %, which is why the gate is 400 ms and
+not 250 ms.
 
 The four doctor `[FAIL] hermes …` lines in that log are expected: the runner has
 no Hermes Agent installed, and the job only asserts the hub line. Everything else
