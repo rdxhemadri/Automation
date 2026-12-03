@@ -52,4 +52,11 @@ say ""
 say "Steward installed. Starting guided setup…"
 say "(needs Hermes Agent: https://hermes-agent.nousresearch.com/docs/getting-started/installation)"
 say ""
-"$INSTALL_DIR/.venv/bin/steward" init
+# `curl … | bash` hands this script the pipe as stdin, so a plain `steward init`
+# would read EOF and silently accept every default. When a terminal exists, use
+# it; when there is none (CI, unattended), the defaults are the right answer.
+if [ -r /dev/tty ]; then
+  "$INSTALL_DIR/.venv/bin/steward" init < /dev/tty
+else
+  "$INSTALL_DIR/.venv/bin/steward" init
+fi

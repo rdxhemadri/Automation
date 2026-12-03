@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steward</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1b1b19; --muted: #6b6a65;
+    --line: #dedcd5; --accent: #1f5f4a; --accent-ink: #ffffff;
+    --ok: #1f6f45; --bad: #a02c2c; --warn: #8a5a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151614; --panel: #1e201d; --ink: #ecebe6; --muted: #a3a19a;
+      --line: #343730; --accent: #7fd4ae; --accent-ink: #10211a;
+      --ok: #7fd4ae; --bad: #f19a9a; --warn: #e8c478;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 24px 12px; display: flex; gap: 16px; align-items: baseline;
+           justify-content: space-between; flex-wrap: wrap; }
+  h1 { font-size: 19px; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 13px; }
+  main { max-width: 980px; margin: 0 auto; padding: 0 24px 64px; }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+  .tabs button { background: none; border: 0; border-bottom: 2px solid transparent;
+                 color: var(--muted); padding: 10px 14px; font: inherit; cursor: pointer; }
+  .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+          padding: 18px 20px; margin-bottom: 16px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .between { justify-content: space-between; }
+  .big { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px;
+          border: 1px solid var(--line); color: var(--muted); }
+  .pill.confident { color: var(--ok); border-color: currentColor; }
+  .pill.ambiguous, .pill.candidate { color: var(--warn); border-color: currentColor; }
+  .pill.unknown { color: var(--bad); border-color: currentColor; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 10px;
+       border-bottom: 1px solid var(--line); }
+  td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border: 0;
+                   border-radius: 8px; padding: 9px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  button.ghost { background: none; border: 1px solid var(--line); color: var(--ink);
+                 border-radius: 8px; padding: 8px 13px; font: inherit; cursor: pointer; }
+  button.primary:disabled { opacity: 0.5; cursor: default; }
+  input { background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+          border-radius: 8px; padding: 9px 12px; font: inherit; min-width: 260px; }
+  .muted { color: var(--muted); }
+  .outcome-ok { color: var(--ok); } .outcome-denied, .outcome-error { color: var(--bad); }
+  .outcome-needs_identity, .outcome-shadow { color: var(--warn); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .hidden { display: none !important; }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+           background: var(--ink); color: var(--bg); padding: 10px 18px; border-radius: 999px;
+           font-size: 13.5px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  footer { color: var(--muted); font-size: 12.5px; padding: 8px 24px 32px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Steward</h1>
+    <div class="sub" id="site">loopback control panel</div>
+  </div>
+  <div class="row">
+    <span class="sub" id="conn">not connected</span>
+    <button class="ghost" id="disconnect">Disconnect</button>
+  </div>
+</header>
+
+<main>
+  <div class="card" id="gate">
+    <div class="row" style="gap:10px">
+      <div style="flex:1 1 320px">
+        <div style="font-weight:600;margin-bottom:4px">Daemon token</div>
+        <div class="muted" style="font-size:13px">
+          Paste <span class="mono">STEWARD_TOKEN</span> from the <span class="mono">.env</span>
+          that <span class="mono">steward init</span> wrote (<span class="mono">.env</span> at the
+          repo root, or <span class="mono">var/.env</span> in Docker).
+          It is kept in this tab only and never written to disk.
+        </div>
+      </div>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="token">
+      <button class="primary" id="connect">Connect</button>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-now" aria-selected="true" data-panel="now">Now</button>
+    <button role="tab" id="tab-audit" aria-selected="false" data-panel="audit">Audit</button>
+    <button role="tab" id="tab-help" aria-selected="false" data-panel="help">Help</button>
+  </div>
+
+  <section id="panel-now">
+    <div class="card">
+      <div class="row between">
+        <div>
+          <div class="muted" style="font-size:12.5px;margin-bottom:4px">Present now</div>
+          <div class="big" id="who">—</div>
+          <div class="muted" id="whom">waiting for the daemon</div>
+        </div>
+        <div class="row">
+          <span class="pill" id="decision">unknown</span>
+          <span class="pill" id="confidence">—</span>
+        </div>
+      </div>
+      <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+      <div class="row between">
+        <div>
+          <div style="font-weight:600;font-size:13.5px">Is this you?</div>
+          <div class="muted" style="font-size:12.5px">
+            Confirmation is a human act. This button is the only thing in the product
+            that sends <span class="mono">confirmed</span> on behalf of a person.
+          </div>
+        </div>
+        <div class="row">
+          <select id="person" aria-label="Person" style="background:var(--panel);color:var(--ink);
+                  border:1px solid var(--line);border-radius:8px;padding:9px 12px;font:inherit"></select>
+          <button class="primary" id="itsme">It's me</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row between" style="margin-bottom:10px">
+        <div style="font-weight:600">Evidence</div>
+        <div class="muted" style="font-size:12.5px" id="evidence-note"></div>
+      </div>
+      <table>
+        <thead><tr><th>Kind</th><th>Person</th><th>Score</th><th>Age</th><th>Decay</th><th>Δ log-odds</th><th>Source</th></tr></thead>
+        <tbody id="evidence"><tr><td colspan="7" class="muted">no evidence in the window</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="panel-audit" class="hidden">
+    <div class="card">
+      <div class="row between" style="margin-bottom:10px">
+        <div style="font-weight:600">Recent actions</div>
+        <button class="ghost" id="refresh-audit">Refresh</button>
+      </div>
+      <table>
+        <thead><tr><th>When</th><th>Person</th><th>Action</th><th>Risk</th><th>Outcome</th><th>Reason</th></tr></thead>
+        <tbody id="audit"><tr><td colspan="6" class="muted">nothing yet</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="panel-help" class="hidden">
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px">What this page is</div>
+      <p class="muted" style="margin:0 0 12px">
+        The local face of the daemon: who it thinks is present, why, and what it has
+        allowed or refused. It is served on loopback and every request needs the
+        bearer token. Nothing here can unlock a door, disarm an alarm, move money or
+        run a shell command — those are refused in code.
+      </p>
+      <table>
+        <thead><tr><th>Screen</th><th>Use it to</th></tr></thead>
+        <tbody>
+          <tr><td>Now</td><td>See the current decision, its evidence, and confirm “it's me”.</td></tr>
+          <tr><td>Audit</td><td>Find the exact refusal or action a question is about.</td></tr>
+          <tr><td>Help</td><td>Remember what the page can and cannot do.</td></tr>
+        </tbody>
+      </table>
+      <p class="muted" style="margin:14px 0 0;font-size:13px">
+        Command line equivalents: <span class="mono">steward who --explain</span>,
+        <span class="mono">steward act &lt;action&gt; --dry-run</span>,
+        <span class="mono">steward pilot</span>.
+      </p>
+    </div>
+  </section>
+</main>
+
+<footer>Steward · data stays on this machine</footer>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var token = sessionStorage.getItem("steward_token") || "";
+  var people = [];
+  var timer = null;
+
+  function toast(message) {
+    var el = $("toast");
+    el.textContent = message;
+    el.classList.add("show");
+    setTimeout(function () { el.classList.remove("show"); }, 2200);
+  }
+
+  function api(path, options) {
+    options = options || {};
+    return fetch(path, {
+      method: options.method || "GET",
+      headers: Object.assign({
+        "Authorization": "Bearer " + token,
+        "Content-Type": "application/json"
+      }, options.headers || {}),
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      cache: "no-store"
+    }).then(function (response) {
+      if (response.status === 401 || response.status === 503) {
+        throw new Error(response.status === 401 ? "token rejected" : "daemon has no token");
+      }
+      return response.json();
+    });
+  }
+
+  function setConnected(connected) {
+    $("gate").classList.toggle("hidden", connected);
+    $("conn").textContent = connected ? "connected" : "not connected";
+    $("disconnect").classList.toggle("hidden", !connected);
+    if (!connected) { stopPolling(); }
+  }
+
+  function ago(seconds) {
+    if (seconds < 90) return Math.round(seconds) + " s";
+    if (seconds < 5400) return Math.round(seconds / 60) + " min";
+    return Math.round(seconds / 3600) + " h";
+  }
+
+  function esc(value) {
+    return String(value === null || value === undefined ? "" : value)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function renderIdentity(payload) {
+    var estimate = payload.estimate || {};
+    var context = payload.context || {};
+    $("who").textContent = context.person_name || estimate.person || "Nobody identified";
+    $("whom").textContent = context.person
+      ? "profile " + (context.hermes_profile || context.person)
+      : "say “it's me”, speak, or bring your phone close";
+    var decision = estimate.decision || "unknown";
+    $("decision").textContent = decision;
+    $("decision").className = "pill " + decision;
+    $("confidence").textContent = "confidence " +
+      (typeof estimate.confidence === "number" ? estimate.confidence.toFixed(2) : "—");
+    if (estimate.person) { $("person").value = estimate.person; }
+  }
+
+  function renderEvidence(payload) {
+    var rows = (payload.contributions || []).slice(0, 12);
+    var body = $("evidence");
+    $("evidence-note").textContent = rows.length
+      ? "half-life " + (payload.half_life_seconds || "90") + " s"
+      : "";
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="7" class="muted">no evidence in the window</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map(function (row) {
+      return "<tr><td>" + esc(row.kind) + "</td><td>" + esc(row.person) + "</td><td>" +
+        Number(row.score).toFixed(2) + "</td><td>" + ago(row.age_s) + "</td><td>" +
+        Number(row.decay).toFixed(2) + "</td><td>" + (row.delta > 0 ? "+" : "") +
+        Number(row.delta).toFixed(2) + "</td><td class=\"muted\">" + esc(row.source) + "</td></tr>";
+    }).join("");
+  }
+
+  function renderAudit(payload) {
+    var rows = payload.audit || [];
+    var body = $("audit");
+    if (!rows.length) {
+      body.innerHTML = '<tr><td colspan="6" class="muted">nothing yet</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map(function (row) {
+      var reason = "";
+      try { reason = (JSON.parse(row.detail || "{}").reason) || ""; } catch (error) { reason = row.detail || ""; }
+      var stamp = new Date(row.at * 1000).toLocaleString();
+      return "<tr><td class=\"muted\">" + esc(stamp) + "</td><td>" + esc(row.person || "—") +
+        "</td><td class=\"mono\">" + esc(row.action) + "</td><td>" + esc(row.risk) +
+        "</td><td class=\"outcome-" + esc(row.outcome) + "\">" + esc(row.outcome) +
+        "</td><td class=\"muted\">" + esc(reason).slice(0, 90) + "</td></tr>";
+    }).join("");
+  }
+
+  function loadPeople() {
+    return api("/v1/people").then(function (payload) {
+      people = payload.people || [];
+      $("person").innerHTML = people.map(function (person) {
+        return '<option value="' + esc(person.id) + '">' + esc(person.name) + "</option>";
+      }).join("");
+    }).catch(function () { /* identity view still works */ });
+  }
+
+  function refresh() {
+    if (!token) { return; }
+    Promise.all([api("/v1/identity"), api("/v1/identity/explain")])
+      .then(function (results) {
+        renderIdentity(results[0]);
+        renderEvidence(results[1]);
+        $("site").textContent = (results[0].context && results[0].context.person_name)
+          ? "identity daemon · " + (results[0].context.person_name)
+          : "identity daemon";
+      })
+      .catch(function (error) {
+        $("conn").textContent = error.message;
+        if (error.message === "token rejected") { setConnected(false); }
+      });
+  }
+
+  function startPolling() {
+    stopPolling();
+    timer = setInterval(refresh, 5000);
+  }
+  function stopPolling() { if (timer) { clearInterval(timer); timer = null; } }
+
+  function connect() {
+    token = $("token").value.trim();
+    if (!token) { toast("paste the token from var/.env"); return; }
+    sessionStorage.setItem("steward_token", token);
+    api("/v1/identity").then(function () {
+      setConnected(true);
+      loadPeople();
+      refresh();
+      startPolling();
+      toast("connected");
+    }).catch(function (error) {
+      token = "";
+      sessionStorage.removeItem("steward_token");
+      toast(error.message);
+    });
+  }
+
+  $("connect").addEventListener("click", connect);
+  $("token").addEventListener("keydown", function (event) {
+    if (event.key === "Enter") { connect(); }
+  });
+  $("disconnect").addEventListener("click", function () {
+    token = "";
+    sessionStorage.removeItem("steward_token");
+    setConnected(false);
+    $("who").textContent = "—";
+    $("whom").textContent = "waiting for the daemon";
+  });
+
+  $("itsme").addEventListener("click", function () {
+    var person = $("person").value;
+    if (!person) { toast("no people configured"); return; }
+    $("itsme").disabled = true;
+    api("/v1/identity/confirm", { method: "POST", body: { person_id: person } })
+      .then(function () { toast("confirmed " + person); refresh(); })
+      .catch(function (error) { toast(error.message); })
+      .finally(function () { $("itsme").disabled = false; });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll("[role=tab]"), function (tab) {
+    tab.addEventListener("click", function () {
+      Array.prototype.forEach.call(document.querySelectorAll("[role=tab]"), function (other) {
+        other.setAttribute("aria-selected", String(other === tab));
+      });
+      ["now", "audit", "help"].forEach(function (name) {
+        $("panel-" + name).classList.toggle("hidden", name !== tab.dataset.panel);
+      });
+      if (tab.dataset.panel === "audit") {
+        api("/v1/audit?limit=100").then(renderAudit).catch(function (error) { toast(error.message); });
+      }
+    });
+  });
+  $("refresh-audit").addEventListener("click", function () {
+    api("/v1/audit?limit=100").then(renderAudit).catch(function (error) { toast(error.message); });
+  });
+
+  if (token) {
+    setConnected(false);
+    $("token").value = token;
+    api("/v1/identity").then(function () {
+      setConnected(true);
+      loadPeople();
+      refresh();
+      startPolling();
+    }).catch(function () {
+      token = "";
+      sessionStorage.removeItem("steward_token");
+      $("token").value = "";
+    });
+  } else {
+    setConnected(false);
+  }
+})();
+</script>
+</body>
+</html>

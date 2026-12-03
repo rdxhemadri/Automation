@@ -132,15 +132,17 @@ host; the venv below is the way to change Steward itself.
 the only prerequisite.
 
 ```bash
-# private package: authenticate once with a read:packages token, or skip this
-# after `docker build -t ghcr.io/rdxhemadri/steward:latest .`
-docker pull ghcr.io/rdxhemadri/steward:latest
-
+git clone https://github.com/rdxhemadri/Automation.git
+cd Automation
 mkdir -p var
-docker compose run --rm -it steward steward init     # asks the same questions
+docker compose run --rm -it steward steward init     # builds steward:local on first use
 docker compose up -d
 docker compose exec steward steward doctor
 ```
+
+No registry login: the compose file builds the image from the checkout. Once the
+GHCR package is public, `STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker
+compose up -d --pull always` uses the published image instead.
 
 That writes `steward.yaml`, `.env` and the Hermes profiles **inside `var/`**, and
 the daemon listens on `127.0.0.1:8790`, same as Option B. Full guide:

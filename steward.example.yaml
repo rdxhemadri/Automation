@@ -24,6 +24,20 @@ identity:
   candidate_floor: 1.0
   # Behaviour-only evidence can never promote to "confident".
   require_strong_signal: true
+  # --- signal provenance ---------------------------------------------------
+  # With `sources` non-empty, only those sensor names may post signals. With
+  # `require_signature`, each signal must also carry an HMAC and a single-use
+  # nonce, so a stray process on this machine cannot declare someone present.
+  # Generate keys with: steward signal-key kitchen-mic
+  require_signature: false
+  sources: {}
+  nonce_ttl_seconds: 900
+  # How stale a signal may be when it arrives, per kind (seconds).
+  max_age_by_kind:
+    voice: 120
+    face: 45
+    explicit: 300
+    os_session: 28800
   # Per-kind evidence weights (log-odds multipliers).
   weights:
     explicit: 3.2
@@ -48,6 +62,26 @@ policy:
   # Extra confirmation words are not accepted as confirmation; a person (or a
   # UI button) must confirm. Never let the LLM self-confirm.
   allow_guests: false
+
+# --- model budget ----------------------------------------------------------
+# "What will this cost a month?" `steward cost` answers from the ledger. When
+# the cap is reached, `steward cost --enforce` moves every profile to the local
+# model instead of letting a key burn quietly.
+budget:
+  monthly_usd: 0            # 0 = measure only, never enforce
+  on_exceed: downgrade      # downgrade | notify | stop
+  fallback_provider: ollama
+  fallback_model: qwen3:8b
+  # Override list prices here if you have a negotiated rate (USD per 1M tokens).
+  prices: {}
+
+# --- privacy ---------------------------------------------------------------
+# Used to generate the retention document: steward privacy policy --out retention.md
+privacy:
+  controller: "Rao Residence"
+  contact: ""
+  lawful_basis: "explicit consent (GDPR Art. 9(2)(a))"
+  request_days: 30
 
 home_assistant:
   enabled: false

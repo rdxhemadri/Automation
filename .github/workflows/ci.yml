@@ -65,11 +65,33 @@ jobs:
           wheel = glob.glob('dist/*.whl')[0]
           names = zipfile.ZipFile(wheel).namelist()
           for required in ('steward/hermes/plugin/plugin.yaml', 'steward/mcp/home.py',
-                           'steward/steward.example.yaml'):
+                           'steward/steward.example.yaml', 'steward/ui/index.html'):
               if required not in names:
                   sys.exit(f'{required} missing from {wheel}')
           print('wheel contents ok')
           "
+
+  first-run:
+    # The guides are the product: clone the pushed commit into an empty directory
+    # and follow them, without the developer's .venv, config or database.
+    name: first run (documented path)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Follow the README from a clean directory
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" fresh
+          cd fresh
+          python -m venv .venv
+          . .venv/bin/activate
+          pip install -e .
+          steward demo
+          pip install -e ".[dev]"
+      - name: Every documented command works
+        working-directory: ${{ runner.temp }}/fresh
+        run: |
+          . .venv/bin/activate
+          python tools/onboard_check.py
 
   docker:
     name: docker build

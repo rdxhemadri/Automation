@@ -71,8 +71,10 @@ EXAMPLE_CONFIG = "steward.example.yaml"
 
 # -- small helpers ---------------------------------------------------------
 
-def _say(message: str = "") -> None:
-    print(message)
+def _say(message: str = "", *, flush: bool = False) -> None:
+    # flush matters for commands that then block (ui, assist, shadow): a piped
+    # stdout is block-buffered, and the URL would arrive only after Ctrl-C.
+    print(message, flush=flush)
 
 
 def _ok(flag: bool) -> str:
@@ -275,6 +277,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     from steward.server import create_app
 
+    _load_env_file()
     config = load_config(args.config)
     app = create_app(config, db_path=args.db or os.environ.get("STEWARD_DB"))
     _say(f"Steward daemon on http://{args.host}:{args.port}  (Ctrl-C to stop)")
@@ -382,6 +385,21 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         missing = required - set(config.policy.hard_deny)
         checks.append(("hard denies present", not missing,
                        f"missing: {sorted(missing)}" if missing else "unlock/payments/credentials/shell"))
+        checks.append((
+            "signal provenance",
+            config.identity.require_signature,
+            f"signed by {len(config.identity.sources)} source(s)"
+            if config.identity.require_signature
+            else "unsigned signals accepted; run `steward signal-key <source>`",
+        ))
+        budget = dict(getattr(config, "budget", {}) or {})
+        checks.append((
+            "budget cap",
+            bool(budget.get("monthly_usd")),
+            f"${float(budget['monthly_usd']):.2f}/month, {budget.get('on_exceed', 'notify')}"
+            if budget.get("monthly_usd")
+            else "no budget.monthly_usd; cost is tracked but not capped",
+        ))
 
     db_path = args.db or os.environ.get("STEWARD_DB", "./var/steward.db")
     try:
@@ -427,7 +445,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if config:
         for person in config.people.values():
             profile = home / "profiles" / person.profile
-            checks.append((f"profile {person.profile}", profile.exists(), str(profile)))
+            checks.append((
+                f"profile {person.profile}",
+                profile.exists(),
+                str(profile) if profile.exists()
+                else f"missing {profile} - run `steward init` (without --skip-hermes)",
+            ))
 
     from steward.adapters.browser import find_binary
 
@@ -465,15 +488,37 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     except (urllib.error.URLError, OSError, ValueError):
         checks.append(("daemon", False, f"{daemon_url} (start it with: steward run)"))
 
+    hard_failures = [
+        c for c in checks
+        if not c[1] and c[0] in ("config loads", "database writable", "hard denies present")
+    ]
+    # A fail here does not stop the daemon or the demo, but it does stop
+    # `hermes chat`, which is what the guides call step 5. Say so instead of
+    # calling every remaining FAIL "optional".
+    for_chat = [name for name, ok, _detail in checks
+                if not ok and name in ("hermes on PATH", "model endpoint", "hermes home")]
+    if args.json:
+        _say(json.dumps({
+            "version": __version__,
+            "checks": [{"name": name, "pass": ok, "detail": detail}
+                       for name, ok, detail in checks],
+            "blocking_failures": [name for name, _ok, _detail in hard_failures],
+            "ok": not hard_failures,
+        }, indent=2))
+        return 1 if hard_failures else 0
+
     _say("Steward doctor\n")
     for name, ok, detail in checks:
         _say(f"  [{_ok(ok)}] {name:<22} {detail}")
-    hard_failures = [c for c in checks if not c[1] and c[0] in ("config loads", "database writable", "hard denies present")]
     _say("")
     if hard_failures:
         _say("Blocking problems above must be fixed before shipping this install.")
         return 1
-    _say("Core checks pass. Soft failures are optional integrations.")
+    if for_chat:
+        _say(f"Daemon and demo are ready. Before `hermes chat`, fix: {', '.join(for_chat)}. "
+             "The other FAIL lines are optional integrations.")
+    else:
+        _say("Every link is up. Nothing here blocks `hermes chat`.")
     return 0
 
 
@@ -617,6 +662,411 @@ def _run_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+# -- pilot / replay / shadow ------------------------------------------------
+
+def cmd_pilot(args: argparse.Namespace) -> int:
+    """The five numbers from ``docs/RESEARCH.md`` §8, from this install."""
+    from steward import pilot
+
+    config, service = _local_service(args, allow_example=True)
+    data = pilot.collect(config, service.conn, days=args.days)
+    text = json.dumps(data, indent=2, default=str) if args.json else pilot.render(data)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        _say(f"wrote {args.out}")
+    else:
+        _say(text)
+    return 0
+
+
+def cmd_replay(args: argparse.Namespace) -> int:
+    """Re-decide a recorded window with different settings. Never applies."""
+    from steward import replay as replay_module
+
+    config, service = _local_service(args)
+    now = time.time()
+    try:
+        since = replay_module.parse_time(args.since, now - args.days * 86400)
+        until = replay_module.parse_time(args.until, now)
+        overrides = replay_module.parse_overrides(args.set)
+    except ValueError as exc:
+        _say(f"steward: {exc}")
+        return 2
+    report = replay_module.replay(config, service.conn, since=since, until=until,
+                                 overrides=overrides)
+    _say(json.dumps(report, indent=2, default=str) if args.json
+         else replay_module.render(report))
+    return 0
+
+
+def cmd_shadow(args: argparse.Namespace) -> int:
+    """Run the full chain in observe-only mode, then report what it would do."""
+    from steward import shadow as shadow_module
+
+    # A report only reads the audit table, so the shipped example is fine when
+    # there is no config yet; starting the daemon still needs a real site.
+    if not args.report:
+        # Same reason as `run`: shadow is a daemon, and the token it needs was
+        # written to .env by `init`.
+        _load_env_file()
+    config, service = _local_service(args, allow_example=args.report)
+    since = (
+        time.time() - max(int(args.days), 1) * 86400 if args.report else time.time()
+    )
+    if not args.report:
+        import threading
+
+        import uvicorn
+
+        from steward.server import create_app
+
+        os.environ["STEWARD_SHADOW"] = "1"
+        app = create_app(config, db_path=args.db or os.environ.get("STEWARD_DB"))
+        server = uvicorn.Server(
+            uvicorn.Config(app, host=args.host, port=args.port, log_level="info")
+        )
+        if args.minutes:
+            delay = max(float(args.minutes), 0.01) * 60
+            timer = threading.Timer(delay, lambda: setattr(server, "should_exit", True))
+            timer.daemon = True
+            timer.start()
+            _say(f"shadow mode for {args.minutes:g} minutes on port {args.port} — nothing will execute")
+        else:
+            _say(f"shadow mode on port {args.port} — nothing will execute. Ctrl-C to stop and report.")
+        try:
+            server.run()
+        except KeyboardInterrupt:  # pragma: no cover - interactive
+            pass
+
+    data = shadow_module.report(service.conn, since=since)
+    text = json.dumps(data, indent=2, default=str) if args.json else shadow_module.render(data)
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8")
+        _say(f"wrote {args.out}")
+    else:
+        _say("\n" + text)
+    return 0
+
+
+# -- apply -----------------------------------------------------------------
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    """Diff steward.yaml against the filesystem, then optionally repair it."""
+    from steward import reconcile
+
+    config = load_config(args.config)
+    env = _read_env(ENV_PATH)
+    drifts = reconcile.plan(config, env=env)
+    fixed: list[str] | None = None
+    if args.apply and drifts:
+        fixed = reconcile.apply(config, drifts, env=env)
+    if args.json:
+        _say(json.dumps({"drift": [d.to_dict() for d in drifts],
+                         "applied": fixed or []}, indent=2))
+    else:
+        _say(reconcile.render(drifts, fixed=fixed))
+    if args.apply and any(d.fixable for d in drifts):
+        _say("\n  Restart running chats so they reload config.yaml and SOUL.md.")
+    return 0 if not drifts or fixed is not None or not any(d.fixable for d in drifts) else 1
+
+
+# -- privacy ---------------------------------------------------------------
+
+def cmd_privacy(args: argparse.Namespace) -> int:
+    from steward import privacy
+
+    config, service = _local_service(args)
+    try:
+        if args.privacy_cmd == "export":
+            payload = privacy.export(config, service.conn, args.person)
+            text = json.dumps(payload, indent=2, default=str)
+            if args.out:
+                Path(args.out).write_text(text, encoding="utf-8")
+                _say(f"wrote {args.out}")
+            else:
+                _say(text)
+            return 0
+        if args.privacy_cmd == "delete":
+            if not args.yes:
+                plan = privacy.export(config, service.conn, args.person)
+                _say(f"This would delete {args.person}'s biometrics and history:")
+                _say(f"  signals {len(plan['data']['signals'])} · "
+                     f"decisions {len(plan['data']['decisions'])} · "
+                     f"audit rows {len(plan['data']['audit'])} · "
+                     f"enrolments {len(plan['data']['enrollments'])}")
+                _say("\nRe-run with --yes to delete. Export first if you need a copy.")
+                return 2
+            result = privacy.delete(config, service.conn, args.person, files=args.files)
+            _say(json.dumps(result, indent=2, default=str))
+            return 0
+        if args.privacy_cmd == "policy":
+            text = privacy.policy_document(config)
+            if args.out:
+                Path(args.out).write_text(text, encoding="utf-8")
+                _say(f"wrote {args.out}")
+            else:
+                _say(text)
+            return 0
+    except privacy.PrivacyError as exc:
+        _say(f"steward: {exc}")
+        return 2
+    return 2
+
+
+# -- ui / assist / cost ----------------------------------------------------
+
+def cmd_ui(args: argparse.Namespace) -> int:
+    """Serve the daemon and open the three-screen local UI.
+
+    `steward run` and `steward ui` serve the same app on the same port, so the
+    documented two-terminal flow (daemon in one, UI in the other) must detect a
+    live daemon instead of failing to bind. If nothing answers, this becomes the
+    daemon, and the UI is the same origin.
+    """
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    from steward.server import create_app
+
+    _load_env_file()
+    url = f"http://{args.host}:{args.port}/ui"
+    health = f"http://{args.host}:{args.port}/healthz"
+    try:
+        with urllib.request.urlopen(health, timeout=1.5) as response:
+            alive = response.status == 200
+    except (urllib.error.URLError, OSError, ValueError):
+        alive = False
+    if alive:
+        _say(f"A Steward daemon already answers on {args.host}:{args.port}.")
+        _say(f"UI: {url} — paste STEWARD_TOKEN from {ENV_PATH.resolve() if ENV_PATH.exists() else ENV_PATH}")
+        if not args.no_open:
+            webbrowser.open(url)
+        return 0
+
+    config = load_config(args.config)
+    app = create_app(config, db_path=args.db or os.environ.get("STEWARD_DB"))
+    if not args.no_open:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    _say(f"Steward UI on {url} — paste the token from {ENV_PATH}", flush=True)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+def cmd_assist(args: argparse.Namespace) -> int:
+    """Home Assistant Assist bridge on its own port."""
+    import uvicorn
+
+    from steward.assist import create_app
+
+    _load_env_file()
+    config = load_config(args.config)
+    app = create_app(config, db_path=args.db or os.environ.get("STEWARD_DB"))
+    _say(f"Steward Assist bridge on http://{args.host}:{args.port}/api/conversation/process")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+def cmd_cost(args: argparse.Namespace) -> int:
+    from steward import ledger as ledger_module
+
+    config, service = _local_service(args, allow_example=True)
+    prices = dict(getattr(config, "budget", {}).get("prices") or {})
+    data = ledger_module.summary(service.conn, days=args.days, prices=prices)
+    state = ledger_module.status(config, service.conn)
+    if args.enforce:
+        if not state["over"]:
+            _say("within budget; nothing to enforce")
+            return 0
+        from steward.hermes.profiles import sync_all
+
+        provider = state["fallback_provider"]
+        model = state["fallback_model"]
+        updates = {"STEWARD_LLM_PROVIDER": provider, "STEWARD_LLM_MODEL": model,
+                   "STEWARD_LLM_BASE_URL": ""}
+        _update_env(ENV_PATH, updates)
+        env = _read_env(ENV_PATH)
+        for line in sync_all(config, provider=provider, model=model, env=env,
+                             overwrite_model=True):
+            _say(f"  {line}")
+        _say(f"\n  Every profile now uses {provider}/{model}. Restart chats.")
+        return 0
+    if args.json:
+        _say(json.dumps({"summary": data, "budget": state}, indent=2, default=str))
+    else:
+        _say(ledger_module.render(data, state))
+    return 0
+
+
+# -- listening and signing -------------------------------------------------
+
+class _StopListening(Exception):
+    pass
+
+
+def cmd_listen(args: argparse.Namespace) -> int:
+    """Watch a microphone, cut utterances, post them, discard the audio."""
+    from steward import listen as listen_module
+
+    url = args.url or _env_value("STEWARD_URL", "http://127.0.0.1:8790")
+    token = _env_value("STEWARD_TOKEN")
+    if not token:
+        _say("STEWARD_TOKEN is not set. Run `steward init` first.")
+        return 2
+
+    segmenter = listen_module.Segmenter(
+        threshold_db=args.threshold_db, min_speech_ms=args.min_speech_ms
+    )
+    stats = {"segments": 0, "identified": 0, "failed": 0}
+
+    def on_segment(segment: listen_module.Segment) -> dict:
+        result = listen_module.post_segment(url, token, segment)
+        stats["segments"] += 1
+        elapsed = (time.time() - segment.started_at) * 1000 if segment.started_at else 0
+        if not result.get("ok"):
+            stats["failed"] += 1
+            _say(f"  clip {segment.duration_s:4.1f}s  error: {result.get('error')}")
+            return result
+        estimate = result.get("estimate") or {}
+        if estimate.get("person"):
+            stats["identified"] += 1
+        _say(
+            f"  clip {segment.duration_s:4.1f}s  peak {segment.peak_db:5.1f} dB  "
+            f"→ {estimate.get('person') or 'nobody'} / {estimate.get('decision')} "
+            f"({elapsed:.0f} ms)"
+        )
+        if args.once:
+            raise _StopListening
+        return result
+
+    listener = listen_module.Listener(on_segment, segmenter,
+                                      on_event=lambda message: _say(f"  ! {message}"))
+    _say(f"Listening{' (file)' if args.wav else ''}; audio is never stored.")
+    try:
+        if args.wav:
+            pcm = listen_module.read_pcm16(args.wav)
+            for frame in listen_module.frames(pcm):
+                listener.push(frame)
+            listener.close()
+        else:
+            listen_module.capture_forever(
+                listener.push, device=args.device, max_seconds=args.seconds
+            )
+            listener.close()
+    except _StopListening:
+        pass
+    except (listen_module.ListenerUnavailable, FileNotFoundError) as exc:
+        _say(f"steward: {exc}")
+        return 2
+    _say(f"\n{stats['segments']} utterance(s), {stats['identified']} identified, "
+         f"{listener.dropped} dropped. Audio discarded.")
+    return 0
+
+
+def cmd_signal_key(args: argparse.Namespace) -> int:
+    """Generate a per-sensor key and the configuration line to paste."""
+    from steward import provenance
+
+    key = provenance.new_key()
+    _say(f"source: {args.source}")
+    _say(f"key:    {key}")
+    _say("")
+    _say("Add this to steward.yaml:")
+    _say("")
+    _say("identity:")
+    _say("  require_signature: true")
+    _say("  sources:")
+    _say(f"    {args.source}: \"{key}\"")
+    _say("")
+    _say("Then give the sensor the key as STEWARD_SIGNAL_KEY and have it POST")
+    _say("the payload printed by `steward signal ... --show`.")
+    return 0
+
+
+def cmd_signal(args: argparse.Namespace) -> int:
+    """Sign one signal as a sensor would, and optionally send it."""
+    import urllib.error
+    import urllib.request
+
+    from steward import provenance
+
+    key = args.key or _env_value("STEWARD_SIGNAL_KEY")
+    if not key:
+        _say("no key: pass --key or set STEWARD_SIGNAL_KEY (see `steward signal-key`)")
+        return 2
+    payload = provenance.signed_payload(
+        key, kind=args.kind, person=args.person, score=args.score,
+        source=args.source, nonce=args.nonce,
+    )
+    if args.show:
+        _say(json.dumps(payload, indent=2))
+        return 0
+    token = _env_value("STEWARD_TOKEN")
+    url = _env_value("STEWARD_URL", "http://127.0.0.1:8790").rstrip("/")
+    request = urllib.request.Request(
+        url + "/v1/signals", data=json.dumps(payload).encode(), method="POST"
+    )
+    request.add_header("Content-Type", "application/json")
+    request.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            _say(response.read().decode())
+        return 0
+    except urllib.error.HTTPError as exc:
+        _say(f"rejected (HTTP {exc.code}): {exc.read().decode('utf-8', 'replace')}")
+        return 1
+    except (urllib.error.URLError, OSError) as exc:
+        _say(f"daemon unreachable at {url}: {exc}")
+        return 2
+
+
+def cmd_redteam(args: argparse.Namespace) -> int:
+    """Run the adversarial corpus against this build.
+
+    The corpus runs against a throwaway database. It must audit every refusal,
+    but those rows are synthetic: writing them to the site database would count
+    as real traffic in `steward pilot` and push false-accept and profile-switch
+    numbers off on a fresh install.
+    """
+    import tempfile
+
+    from steward import adversarial
+
+    config, _service = _local_service(args, allow_example=True)
+    with tempfile.TemporaryDirectory(prefix="steward-redteam-") as tmp:
+        conn = db.init_db(str(Path(tmp) / "redteam.db"))
+        service = IdentityService(config, conn)
+        # dry_run keeps the browser and app adapters from launching anything; the
+        # corpus only ever asks for actions that must be refused before dispatch.
+        executor = ActionExecutor(config, service, conn, dry_run=True)
+        results = adversarial.run(executor)
+        summary = adversarial.summary(results)
+        _say(json.dumps(summary, indent=2) if args.json else adversarial.render(results))
+        return 0 if summary["clean"] else 1
+
+
+def _env_value(key: str, default: str = "") -> str:
+    return os.environ.get(key) or _read_env(ENV_PATH).get(key, default)
+
+
+def _load_env_file(path: Path | None = None) -> None:
+    """Make ``.env`` visible to a process this command starts.
+
+    ``steward init`` writes the generated ``STEWARD_TOKEN`` and the hub
+    credentials to ``.env``; the daemon, the UI and the Assist bridge must then
+    work in a fresh shell without the user exporting anything by hand. Real
+    environment variables win, so a container's ``environment:`` block and an
+    operator's ``export`` still override the file.
+    """
+    source = path or ENV_PATH
+    if not source.exists():
+        return
+    for key, value in _read_env(source).items():
+        if value and key not in os.environ:
+            os.environ[key] = value
+
+
 # -- parser ----------------------------------------------------------------
 
 def build_parser() -> argparse.ArgumentParser:
@@ -687,11 +1137,122 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", default=None)
     p.add_argument("--db", default=None)
     p.add_argument("--voice", action="store_true", help="also load the voice model")
+    p.add_argument("--json", action="store_true", help="machine-readable output for a monitor")
     p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("hermes-config", help="print the mcp_servers block to paste into Hermes")
     p.add_argument("--config", default=None)
     p.set_defaults(func=cmd_hermes_config)
+
+    p = sub.add_parser("pilot", help="the five numbers a client should be quoted")
+    p.add_argument("--days", type=int, default=7)
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", default=None, help="write the report to a file")
+    p.add_argument("--config", default=None)
+    p.add_argument("--db", default=None)
+    p.set_defaults(func=cmd_pilot)
+
+    p = sub.add_parser("replay", help="re-decide a recorded window with different settings")
+    p.add_argument("--days", type=int, default=7)
+    p.add_argument("--since", default=None, help="epoch or 2026-12-01T08:00")
+    p.add_argument("--until", default=None)
+    p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                   help="identity setting to override (repeatable)")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--config", default=None)
+    p.add_argument("--db", default=None)
+    p.set_defaults(func=cmd_replay)
+
+    p = sub.add_parser("shadow", help="authorise everything, execute nothing, report")
+    p.add_argument("--minutes", type=float, default=0, help="0 = until Ctrl-C")
+    p.add_argument("--report", action="store_true", help="report on what was already observed")
+    p.add_argument("--days", type=int, default=7, help="window for --report")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--out", default=None)
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8790)
+    p.add_argument("--config", default=None)
+    p.add_argument("--db", default=None)
+    p.set_defaults(func=cmd_shadow)
+
+    p = sub.add_parser("apply", help="reconcile profiles and wiring with steward.yaml")
+    p.add_argument("--plan", action="store_true",
+                   help="report drift only, repair nothing (the default)")
+    p.add_argument("--apply", action="store_true", help="repair the fixable drift")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--config", default=None)
+    p.set_defaults(func=cmd_apply)
+
+    p = sub.add_parser("privacy", help="export, delete or document a person's data")
+    privacy_sub = p.add_subparsers(dest="privacy_cmd", required=True)
+    for name, help_text in (("export", "write a JSON subject-access export"),
+                            ("delete", "erase biometrics and history"),
+                            ("policy", "generate the retention policy document")):
+        child = privacy_sub.add_parser(name, help=help_text)
+        child.add_argument("--config", default=None)
+        child.add_argument("--db", default=None)
+        child.add_argument("--out", default=None)
+        if name != "policy":
+            child.add_argument("person")
+        if name == "delete":
+            child.add_argument("--yes", action="store_true", help="actually delete")
+            child.add_argument("--files", action="store_true",
+                               help="also remove profile and browser directories")
+        child.set_defaults(func=cmd_privacy)
+
+    p = sub.add_parser("ui", help="serve the daemon and open the local UI")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8790)
+    p.add_argument("--no-open", action="store_true")
+    p.add_argument("--config", default=None)
+    p.add_argument("--db", default=None)
+    p.set_defaults(func=cmd_ui)
+
+    p = sub.add_parser("assist", help="run the Home Assistant Assist bridge")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8791)
+    p.add_argument("--config", default=None)
+    p.add_argument("--db", default=None)
+    p.set_defaults(func=cmd_assist)
+
+    p = sub.add_parser("cost", help="model cost, latency and the monthly cap")
+    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--enforce", action="store_true",
+                   help="move every profile to the fallback model if over budget")
+    p.add_argument("--config", default=None)
+    p.add_argument("--db", default=None)
+    p.set_defaults(func=cmd_cost)
+
+    p = sub.add_parser("listen", help="watch a microphone and post utterances")
+    p.add_argument("--wav", default=None, help="segment a file instead of a live device")
+    p.add_argument("--device", default=None, help="sounddevice index or name")
+    p.add_argument("--seconds", type=float, default=None)
+    p.add_argument("--once", action="store_true", help="stop after the first utterance (file mode)")
+    p.add_argument("--threshold-db", type=float, default=-38.0)
+    p.add_argument("--min-speech-ms", type=int, default=350)
+    p.add_argument("--url", default=None)
+    p.set_defaults(func=cmd_listen)
+
+    p = sub.add_parser("signal-key", help="generate a per-sensor signing key")
+    p.add_argument("source")
+    p.set_defaults(func=cmd_signal_key)
+
+    p = sub.add_parser("signal", help="sign (and optionally send) one sensor signal")
+    p.add_argument("--source", required=True)
+    p.add_argument("--kind", default="voice", choices=[k.value for k in SignalKind])
+    p.add_argument("--person", default=None)
+    p.add_argument("--score", type=float, default=0.9)
+    p.add_argument("--key", default=None)
+    p.add_argument("--nonce", default=None)
+    p.add_argument("--show", action="store_true", help="print the payload, do not send")
+    p.set_defaults(func=cmd_signal)
+
+    p = sub.add_parser("redteam", help="run the adversarial corpus against this build")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--config", default=None)
+    p.add_argument("--db", default=None)
+    p.set_defaults(func=cmd_redteam)
     return parser
 
 

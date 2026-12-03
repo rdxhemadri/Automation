@@ -1,0 +1,21 @@
+# Ask Steward from a Home Assistant script or automation.
+#
+# The spoken answer belongs to Assist; a REST call is fire-and-forget, so use
+# this when you want the *effect* (a scene, a device change) and not a reply.
+#
+# 1. Put the daemon token in secrets.yaml:
+#      steward_token: "<STEWARD_TOKEN from var/.env>"
+# 2. Add this file's contents to configuration.yaml (or !include it).
+# 3. Restart HA, then call:
+#      service: rest_command.steward_ask
+#      data: { text: "run movie" }
+
+rest_command:
+  steward_ask:
+    url: "http://127.0.0.1:8791/api/conversation/process"
+    method: POST
+    timeout: 20
+    headers:
+      Authorization: !secret steward_token
+      Content-Type: application/json
+    payload: '{"text": {{ text | tojson }}}'

@@ -23,25 +23,28 @@ keep everything in containers and use a chat gateway instead of a desktop.
 
 ## 1. Get the image
 
-Either pull the published one:
-
-```bash
-# The package is private, so authenticate once. Use a PAT with read:packages.
-echo "$GITHUB_TOKEN" | docker login ghcr.io -u <your-github-username> --password-stdin
-docker pull ghcr.io/rdxhemadri/steward:latest
-```
-
-or build it from the repo (needed if you are changing Steward, and the way the
-`docker` workflow verifies the image on every push):
+Clone the repository. `docker compose` builds `steward:local` from the checkout on
+first use, so **no registry account and no `docker login` are needed**:
 
 ```bash
 git clone https://github.com/rdxhemadri/Automation.git
 cd Automation
-docker build -t ghcr.io/rdxhemadri/steward:latest .
 ```
 
-Both end with the same tag, so `docker compose` in the next step finds a local
-image and does not try to pull again.
+To use the published image instead, once the package is public (the repository
+owner can flip it with `scripts/publish_public.sh`, and
+`scripts/check_registry.py` proves an anonymous pull works):
+
+```bash
+STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker compose up -d --pull always
+```
+
+Building explicitly is also fine, and is what the `docker` workflow does on every
+push:
+
+```bash
+docker build -t steward:local .
+```
 
 ---
 
@@ -181,7 +184,7 @@ refuses `home.lock.unlock` even when the caller says `confirmed=true`.
 | run the stress test | `docker compose exec steward python /app/scripts/stress.py --help`* |
 | restart | `docker compose restart steward` |
 | stop / start | `docker compose stop` · `docker compose start` |
-| update | `docker compose pull && docker compose up -d` |
+| update | `git pull && docker compose up -d --build` (published image: `docker compose pull && docker compose up -d`) |
 | audit | `docker compose exec steward python -c "import sqlite3;c=sqlite3.connect('/data/var/steward.db');print(*c.execute('select at,person,action,outcome from audit order by id desc limit 20'),sep='\n')"` |
 
 \* scripts are not in the image; run `scripts/stress.py` from a checkout against
@@ -210,14 +213,15 @@ with it — nothing needs re-running.
 ## Upgrading
 
 ```bash
-docker compose pull        # or: git pull && docker compose up -d --build
-docker compose up -d
+git pull && docker compose up -d --build
+docker compose exec steward steward apply           # report drift
+docker compose exec steward steward apply --apply   # repair the fixable part
 docker compose exec steward steward doctor
 ```
 
 Schema changes are additive, so no migration step exists in 0.x. After a Hermes
-upgrade, re-run `steward init` inside the container so the MCP block is merged
-into the profiles again.
+upgrade, `steward apply` replaces the old "re-run init and hope" step: it diffs
+`steward.yaml` against the profiles on disk and repairs only what drifted.
 
 ---
 
@@ -225,7 +229,7 @@ into the profiles again.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `pull access denied for ghcr.io/...` | package is private | `docker login ghcr.io` with a `read:packages` token |
+| `pull access denied for ghcr.io/...` | you asked for the published image, and the package is still private | drop `STEWARD_IMAGE` (the default builds locally), or run `scripts/publish_public.sh` |
 | `no configuration file provided` | run outside the repo | `cd` into the checkout, or pass `-f` |
 | `steward: no config found` on start | `init` was never run | step 3 |
 | container `unhealthy` | token missing → the daemon refuses to start | `docker compose logs steward`; put `STEWARD_TOKEN` in `var/.env` |
