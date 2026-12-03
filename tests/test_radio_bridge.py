@@ -141,3 +141,15 @@ def test_devices_are_announced_with_discovery():
     assert light["command_topic"] == "zigbee2mqtt/hall_lamp/set"
     assert light["state_topic"] == "zigbee2mqtt/hall_lamp/state"
     assert light["availability_topic"] == "zigbee2mqtt/bridge/state"
+
+
+def test_every_discovery_payload_pins_its_entity_id():
+    """Without this the hub names the entity after the device too.
+
+    light.hall_lamp became light.hall_lamp_hall_lamp on a real Home Assistant,
+    which is exactly the kind of "the lab says it is missing" that hides a
+    working path.
+    """
+    for topic, payload in radio_bridge.DISCOVERY.items():
+        _, component, object_id, _ = topic.split("/")
+        assert payload["default_entity_id"] == f"{component}.{object_id}", payload

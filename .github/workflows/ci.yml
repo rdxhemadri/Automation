@@ -65,11 +65,43 @@ jobs:
           wheel = glob.glob('dist/*.whl')[0]
           names = zipfile.ZipFile(wheel).namelist()
           for required in ('steward/hermes/plugin/plugin.yaml', 'steward/mcp/home.py',
-                           'steward/steward.example.yaml'):
+                           'steward/steward.example.yaml', 'steward/ui/index.html'):
               if required not in names:
                   sys.exit(f'{required} missing from {wheel}')
           print('wheel contents ok')
           "
+
+  first-run:
+    # The guides are the product: clone the pushed commit into an empty directory
+    # and follow them, without the developer's .venv, config or database.
+    name: first run (documented path)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Follow the README from a clean directory
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # `actions/checkout` keeps its credential in the workspace's own
+          # .git/config; a clone into $RUNNER_TEMP does not inherit it, so on a
+          # private repository this line asked for a username and exited 128.
+          # Pass the job token for this one command, as a header rather than in
+          # the URL, so it never lands in the fresh clone's config.
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git clone --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" fresh
+          cd fresh
+          python -m venv .venv
+          . .venv/bin/activate
+          pip install -e .
+          steward demo
+          pip install -e ".[dev]"
+      - name: Every documented command works
+        working-directory: ${{ runner.temp }}/fresh
+        run: |
+          . .venv/bin/activate
+          python tools/onboard_check.py
 
   docker:
     name: docker build

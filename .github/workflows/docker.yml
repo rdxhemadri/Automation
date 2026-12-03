@@ -33,6 +33,10 @@ concurrency:
 
 env:
   IMAGE: steward:ci
+  # docker-compose.yml defaults to `steward:local`, which this job never tags;
+  # `docker compose up --no-build` then tried to pull a package that does not
+  # exist. Point compose at the tag this job actually built.
+  STEWARD_IMAGE: steward:ci
 
 jobs:
   build:
@@ -96,7 +100,8 @@ jobs:
         run: |
           token=$(sed -n 's/^STEWARD_TOKEN=//p' var/.env | tail -1)
           test -n "$token"
-          docker run -d --name steward -v "$PWD/var:/data" \
+          # Not `steward`: that name belongs to the compose service used later.
+          docker run -d --name steward-api -v "$PWD/var:/data" \
             -e STEWARD_TOKEN="$token" \
             -e HA_URL=http://host.docker.internal:8123 \
             -p 127.0.0.1:8790:8790 "$IMAGE"
@@ -111,7 +116,15 @@ jobs:
           test "$code" = 401
           curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:8790/v1/identity
           echo
-          docker inspect --format '{{.State.Health.Status}}' steward | grep -qx healthy
+          # The healthcheck has a 15 s start period; poll instead of sampling once.
+          for i in $(seq 1 45); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' steward-api)
+            echo "health: $status"
+            [ "$status" = healthy ] && break
+            [ "$status" = unhealthy ] && break
+            sleep 2
+          done
+          test "$status" = healthy
 
       - name: Files the container wrote belong to the caller, not to root
         run: |
@@ -124,6 +137,8 @@ jobs:
       - name: Compose file is valid and starts
         run: |
           docker compose config --quiet
+          # Free the published port from the previous step's container.
+          docker rm -f steward-api >/dev/null 2>&1 || true
           docker compose up -d --no-build --wait
           docker compose ps
           curl -fsS http://127.0.0.1:8790/healthz
@@ -132,7 +147,7 @@ jobs:
       - name: Collect logs
         if: always()
         run: |
-          docker logs steward > container.log 2>&1 || true
+          docker logs steward-api > container.log 2>&1 || true
           docker compose logs --no-color > compose.log 2>&1 || true
           cat container.log
 
@@ -152,13 +167,15 @@ jobs:
       - name: Stop containers
         if: always()
         run: |
-          docker rm -f steward >/dev/null 2>&1 || true
+          docker rm -f steward-api >/dev/null 2>&1 || true
           docker compose down -v >/dev/null 2>&1 || true
 
   publish:
     name: Publish to GHCR
     needs: build
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    # `workflow_dispatch` is here so a failed publish can be retried by hand
+    # without inventing a commit; the branch ref still has to be main or a tag.
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -195,3 +212,15 @@ jobs:
             BUILD_DATE=${{ github.event.repository.updated_at }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # A push that quietly did nothing looks identical to a push that worked,
+      # so read the image back out of the registry and run it. This is the only
+      # check that proves the command in SETUP-DOCKER.md can succeed.
+      - name: Pull the published image back and run it
+        run: |
+          tag=$(echo "${{ steps.meta.outputs.tags }}" | head -1)
+          echo "pulling $tag"
+          docker pull "$tag"
+          docker run --rm "$tag" steward --version
+          docker run --rm "$tag" steward demo | grep -q refused
+          docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$tag"

@@ -7,6 +7,7 @@ step. If a check fails, stop — the next guide assumes the previous one passed.
 
 | You want to… | Read | Time |
 |---|---|---|
+| deploy it on my own hardware, as the client | [DEPLOYMENT.md](DEPLOYMENT.md) | 45 min |
 | see it working with no hardware at all | [DEMO.md](DEMO.md#1-the-90-second-demo) | 2 min |
 | install everything, in order | [QUICKSTART.md](QUICKSTART.md) | 30 min |
 | install Hermes Agent | [SETUP-HERMES.md](SETUP-HERMES.md) | 10 min |
@@ -16,6 +17,8 @@ step. If a check fails, stop — the next guide assumes the previous one passed.
 | install the control plane in one container | [SETUP-DOCKER.md](SETUP-DOCKER.md) | 10 min |
 | demo it to someone else | [DEMO.md](DEMO.md) | 10 min |
 | keep it running after the demo | [OPERATIONS.md](OPERATIONS.md) | 15 min |
+| go live safely: shadow, pilot, replay | [DEPLOYMENT.md](DEPLOYMENT.md) §11 | 2 weeks |
+| wire it into Home Assistant Assist | [../examples/home-assistant/README.md](../examples/home-assistant/README.md) | 10 min |
 | fix something that broke | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | — |
 | understand the design before trusting it | [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md) | 20 min |
 | sell or price it | [COMMERCIAL.md](COMMERCIAL.md) | 15 min |
@@ -34,6 +37,8 @@ step. If a check fails, stop — the next guide assumes the previous one passed.
 5. **Three MCP servers** (`steward-identity`, `steward-home`, `steward-desktop`)
    are how Hermes reaches Steward. Hermes starts them; they are stateless.
 6. **The model is swappable.** Local or cloud, one command: `steward llm`.
+7. **Evidence is signed.** With `identity.sources` configured, a signal that is
+   not HMAC-signed by a listed sensor is refused and audited.
 
 ```
 person speaks

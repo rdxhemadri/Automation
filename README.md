@@ -116,7 +116,8 @@ The full maths, signal weights and privacy notes are in [docs/IDENTITY.md](docs/
 ## Install (30 minutes, once)
 
 Two ways in. **With Docker** the whole control plane is one container and one
-folder — pull the image, `steward init` inside it, `docker compose up -d`:
+folder — clone, `steward init` inside it, `docker compose up -d`. The image is
+built from the checkout by default, so it needs no registry account:
 [SETUP-DOCKER.md](docs/SETUP-DOCKER.md). It works the same on Docker Desktop for
 Windows and macOS, on Linux and inside WSL2. The catch is the same one the design
 already names: a container has no desktop session, so opening *your* signed-in
@@ -134,12 +135,17 @@ in order; do not skip step 1's "one clean chat" check.
 | 5 | Run the full demo | [DEMO.md](docs/DEMO.md) | "open my YouTube" works |
 
 ```bash
-# the Docker path, in four lines, no Python on the host
-docker pull ghcr.io/rdxhemadri/steward:latest   # private package: docker login ghcr.io
+# the Docker path, in four lines, no Python on the host and no registry login
+git clone https://github.com/rdxhemadri/Automation.git && cd Automation
 mkdir -p var
-docker compose run --rm -it steward steward init
+docker compose run --rm -it steward steward init   # builds steward:local on first use
 docker compose up -d && curl -s http://127.0.0.1:8790/healthz
 ```
+
+Once the package is public, the published image is one variable away:
+`STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker compose up -d --pull always`.
+`scripts/publish_public.sh` flips the visibility and `scripts/check_registry.py`
+proves an anonymous pull works.
 
 The whole customer-facing configuration is one file (`steward.yaml`) plus one
 secret (`STEWARD_TOKEN`, generated for you). `steward init` writes the Hermes
@@ -152,6 +158,24 @@ cp .env.example .env      # every variable Steward reads, documented
 steward init              # guided: model, hub, profiles, MCP wiring
 steward doctor            # the honest gate: PASS/FAIL per link
 ```
+
+### Operating it (0.3)
+
+| You want to… | Command |
+|---|---|
+| see who is here, and confirm "it's me" | `steward ui` |
+| prove the refusals before a client sees it | `steward redteam` |
+| try it for a week without executing anything | `steward shadow` |
+| quote accuracy instead of describing it | `steward pilot` |
+| tune a threshold against last week's traffic | `steward replay --days 7 --set confident_floor=2.3` |
+| fix "it worked last month" | `steward apply` |
+| see the month's model spend | `steward cost` |
+| erase one person's biometrics | `steward privacy delete <person> --yes` |
+| sign the signals your sensors send | `steward signal-key <source>` |
+| watch a microphone without keeping audio | `steward listen` |
+| talk to it from Home Assistant Assist | `steward assist` |
+
+The full client walkthrough is [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Choose your model
 
@@ -206,12 +230,15 @@ tests/                 fusion, policy, adapters, config, actions, server, hermes
 Verified in this repository's test suite and by five CI workflows on real
 hardware you do not own:
 
-* **128 tests pass**; `ruff check src tests tools scripts` is clean; `python -m build --wheel`
+* **233 tests pass**; `ruff check src tests tools scripts` is clean; `python -m build --wheel`
   produces a wheel containing the plugin, the MCP modules and the example site.
-* `python tools/smoke.py` passes all 13 checks: real daemon over HTTP (auth,
+* `python tools/smoke.py` passes all 17 checks: real daemon over HTTP (auth,
   ingest, a refusal, the audit trail) and all three MCP servers over stdio.
-* A **fresh clone of the default branch** installs, passes the suite and runs
-  `steward demo` before any configuration exists — that path is a CI job.
+* A **fresh clone of the default branch** installs, runs `steward demo`, then
+  `tools/onboard_check.py` walks the documented first run — `init`, `doctor`,
+  daemon, 401, `/ui`, `redteam`, `pilot`, `apply --plan`, `shadow` — in that same
+  job. A guide that drifts from the CLI fails it (`tests/test_docs.py` also
+  checks every documented command, flag and relative link).
 * `steward demo`, `steward simulate`, `steward act --dry-run` run with no network.
 * The daemon answers `/healthz` and `/v1/identity`; `/v1/identity` returns 401
   without the bearer token, and applies the documented audit retention on start.
@@ -221,9 +248,9 @@ hardware you do not own:
 
 On real hardware, in the cloud, free ([details](docs/LAB.md)):
 
-* **Real stack** (`integration.yml`): a real Home Assistant (122 entities), a real
+* **Real stack** (`integration.yml`): a real Home Assistant (124 entities), a real
   Ollama, a real Mosquitto, real Chrome under Xvfb, a real MCP stdio handshake.
-  2,400 requests at 186 req/s, p95 248 ms, zero failures.
+  2,400 requests at 314 req/s, p95 144 ms, zero failures.
 * **Windows and macOS** (`platform.yml`): `quser` and PowerShell `AppActivate` on
   Windows Server 2025, `open -a` and the console login on macOS 26, two real
   Chrome profiles written to disk on both, and a real daemon on each filesystem.
@@ -232,9 +259,10 @@ On real hardware, in the cloud, free ([details](docs/LAB.md)):
 * **Radio path** (`integration.yml`): a real broker and Home Assistant's own MQTT
   integration, with a coordinator on zigbee2mqtt's exact topics; a light toggles
   end to end and the audit row names it.
-* **Soak** (`soak.yml`): hours of steady load, sampling resident memory, open
-  descriptors, WAL size and p95 every round.
-* **Container** (`docker.yml`): the published image is built, then used the way
+* **Soak** (`soak.yml`): 25 minutes of steady load — 192,101 requests, 0 failed,
+  worst p95 264 ms, 117–166 req/s throughout, RSS 72.8 → 70.3 MB, descriptors
+  flat at 15 — while the database grew 4.6 → 21.3 MB.
+* **Container** (`docker.yml`): the 173 MiB published image is built, then used the way
   [SETUP-DOCKER.md](docs/SETUP-DOCKER.md) says to use it — `steward init` inside
   the container, the daemon healthy on the published port, `401` without the
   token, files in the volume owned by the calling user.

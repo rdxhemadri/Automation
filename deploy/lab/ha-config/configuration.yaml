@@ -33,3 +33,7 @@ logger:
   default: warning
   logs:
     homeassistant.components.http: warning
+    # Discovery problems are otherwise silent: the broker delivers the retained
+    # config, the entity never appears, and nothing says why. Debug level puts
+    # the received payload and the rejection reason in the job's log artifact.
+    homeassistant.components.mqtt: debug

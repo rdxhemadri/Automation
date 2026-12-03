@@ -15,6 +15,8 @@ and the release process, not about running a site — that is
 | `ruff check src tests tools scripts` | style and obvious bugs |
 | `pytest -q` on Python 3.10, 3.12, 3.13 | the core works on the whole supported range, not just the machine it was written on |
 | `steward demo` in an empty directory | the first command a stranger runs still works with no config, no hardware and no network |
+| `first run` job: clone into `$RUNNER_TEMP`, `pip install -e .`, then `tools/onboard_check.py` | the documented install path works on the pushed commit, not just in a developer's tree: `init`, `doctor`, daemon auth, `/ui`, `redteam`, `pilot`, `apply --plan`, `shadow` |
+| `tests/test_docs.py` (inside `pytest`) | every documented `steward` command and flag parses, every relative link resolves, and the version in `pyproject.toml`, `Dockerfile` and `__init__` agree |
 | `steward doctor --config steward.example.yaml` | the shipped example site is valid and the hard denies are intact |
 | wheel content check | the Hermes plugin, the MCP servers and the example site are actually in the package |
 | `docker build` | the daemon image still builds |

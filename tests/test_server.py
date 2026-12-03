@@ -116,6 +116,28 @@ def test_identity_status_action_works(client):
     assert body["data"]["person"] == "arjun"
 
 
+def test_voice_clip_must_be_valid_base64(client):
+    response = client.post("/v1/signals/voice", headers=AUTH,
+                           json={"wav_b64": "not base64!!"})
+    assert response.status_code == 400
+    assert "base64" in response.json()["detail"]
+
+
+def test_an_oversized_voice_clip_is_refused_before_decoding(client):
+    import base64
+
+    too_big = base64.b64encode(b"\x00" * (26 * 1024 * 1024)).decode()
+    response = client.post("/v1/signals/voice", headers=AUTH,
+                           json={"wav_b64": too_big})
+    assert response.status_code == 413
+
+
+def test_voice_without_audio_or_a_path_is_a_clear_error(client):
+    response = client.post("/v1/signals/voice", headers=AUTH, json={})
+    assert response.status_code == 400
+    assert "audio file not found" in response.json()["detail"]
+
+
 def test_audit_is_recorded(client):
     client.post("/v1/actions", headers=AUTH, json={"action": "home.lock.unlock", "confirmed": True})
     rows = client.get("/v1/audit", headers=AUTH).json()["audit"]

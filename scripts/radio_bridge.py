@@ -53,6 +53,11 @@ DEVICES: dict[str, dict] = {
 # convenience: it is the only way a bridge announces a device.
 DISCOVERY: dict[str, dict] = {
     "homeassistant/light/hall_lamp/config": {
+        # Pin the entity id. With a device name and an entity name, Home
+        # Assistant's default naming produced light.hall_lamp_hall_lamp, which
+        # is why the lab kept reporting "the lamp never appeared" while the hub
+        # was serving it under a doubled id. Real bridges do this too.
+        "default_entity_id": "light.hall_lamp",
         "name": "Hall lamp",
         "unique_id": "lab_hall_lamp",
         "state_topic": f"{BASE}/hall_lamp/state",
@@ -68,6 +73,7 @@ DISCOVERY: dict[str, dict] = {
         },
     },
     "homeassistant/sensor/kitchen_plug_power/config": {
+        "default_entity_id": "sensor.kitchen_plug_power",
         "name": "Kitchen plug power",
         "unique_id": "lab_kitchen_plug_power",
         "state_topic": f"{BASE}/kitchen_plug/power",

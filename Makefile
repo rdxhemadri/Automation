@@ -1,11 +1,12 @@
 PY ?= python
 VENV ?= .venv
 
-.PHONY: help install test lint run doctor init demo figures lab-up lab-token lab-test lab-vm stress soak mic voice desktop-check docker-build docker-init docker-up docker-check clean
+.PHONY: help install test lint run doctor init demo figures lab-up lab-token lab-test lab-vm stress soak mic voice desktop-check docker-build docker-init docker-up docker-check pilot replay shadow apply redteam cost privacy ui assist onboard clean
 
 help:
 	@echo "make install   create .venv and install Steward (with voice extras)"
 	@echo "make test      run the test suite"
+	@echo "make onboard   walk the documented first run, as a stranger"
 	@echo "make lint      ruff check"
 	@echo "make figures   regenerate the README diagrams from the code"
 	@echo "make lab-up    start real Home Assistant + Ollama in Docker (free, local)"
@@ -24,6 +25,15 @@ help:
 	@echo "make demo      90-second demo, no hardware needed"
 	@echo "make run       start the identity daemon"
 	@echo "make doctor    verify this install"
+	@echo "make pilot     the five numbers to quote a client"
+	@echo "make replay    re-decide the last week with different thresholds"
+	@echo "make shadow    run observe-only and report what it would do"
+	@echo "make apply     reconcile profiles with steward.yaml"
+	@echo "make redteam   run the adversarial corpus"
+	@echo "make cost      model spend, latency and the monthly cap"
+	@echo "make privacy   export / delete / retention policy"
+	@echo "make ui        serve the daemon and open the local UI"
+	@echo "make assist    Home Assistant Assist bridge on 8791"
 
 install:
 	$(PY) -m venv $(VENV)
@@ -89,6 +99,36 @@ docker-init:
 
 docker-up:
 	docker compose up -d --wait
+
+pilot:
+	$(VENV)/bin/steward pilot --days 7 --out pilot.md
+
+replay:
+	$(VENV)/bin/steward replay --days 7
+
+shadow:
+	$(VENV)/bin/steward shadow --minutes 60 --out shadow.md
+
+apply:
+	$(VENV)/bin/steward apply --plan
+
+redteam:
+	$(VENV)/bin/steward redteam
+
+cost:
+	$(VENV)/bin/steward cost
+
+privacy:
+	$(VENV)/bin/steward privacy policy --out retention.md
+
+ui:
+	$(VENV)/bin/steward ui
+
+assist:
+	$(VENV)/bin/steward assist
+
+onboard:
+	PATH="$(PWD)/$(VENV)/bin:$$PATH" $(VENV)/bin/python tools/onboard_check.py
 
 docker-check:
 	docker compose exec steward steward doctor || true

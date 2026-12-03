@@ -1,0 +1,36 @@
+name: Release audit
+
+# Not on every push: these checks describe the *published* artifacts, and a
+# package visibility mistake must be visible without turning every commit red.
+# Run it before a pilot, after publishing an image, or weekly.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  anonymous-pull:
+    name: The documented pull works without credentials
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ask the registry, anonymously
+        run: python3 scripts/check_registry.py
+
+      - name: Pull it the way a client would
+        run: |
+          set -euo pipefail
+          # No docker/login-action, no GITHUB_TOKEN: this is the stranger's path.
+          docker pull ghcr.io/rdxhemadri/steward:latest
+          docker run --rm ghcr.io/rdxhemadri/steward:latest steward --version
+
+      - name: The image still refuses an unlock
+        run: |
+          set -o pipefail
+          docker run --rm ghcr.io/rdxhemadri/steward:latest steward demo | tee demo.txt
+          grep -q "refused" demo.txt

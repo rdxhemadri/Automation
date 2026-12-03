@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "steward-agent"
-version = "0.2.3"
+version = "0.3.0"
 description = "Identity-aware automation agent for homes and offices, running on the Hermes agent harness."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -38,6 +38,7 @@ face = [
   "insightface>=0.7.3",
   "opencv-python>=4.9",
 ]
+listen = ["sounddevice>=0.4"]
 dev = ["pytest>=8.0", "ruff>=0.4"]
 lab = ["pytest>=8.0", "ruff>=0.4", "websockets>=12", "paho-mqtt>=2.0"]
 
