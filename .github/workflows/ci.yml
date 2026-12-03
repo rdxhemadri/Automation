@@ -79,7 +79,17 @@ jobs:
     steps:
       - name: Follow the README from a clean directory
         working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # `actions/checkout` keeps its credential in the workspace's own
+          # .git/config; a clone into $RUNNER_TEMP does not inherit it, so on a
+          # private repository this line asked for a username and exited 128.
+          # Pass the job token for this one command, as a header rather than in
+          # the URL, so it never lands in the fresh clone's config.
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL}/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git clone --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" fresh
           cd fresh
           python -m venv .venv

@@ -33,6 +33,10 @@ concurrency:
 
 env:
   IMAGE: steward:ci
+  # docker-compose.yml defaults to `steward:local`, which this job never tags;
+  # `docker compose up --no-build` then tried to pull a package that does not
+  # exist. Point compose at the tag this job actually built.
+  STEWARD_IMAGE: steward:ci
 
 jobs:
   build:
