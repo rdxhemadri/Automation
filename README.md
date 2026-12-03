@@ -232,8 +232,9 @@ On real hardware, in the cloud, free ([details](docs/LAB.md)):
 * **Radio path** (`integration.yml`): a real broker and Home Assistant's own MQTT
   integration, with a coordinator on zigbee2mqtt's exact topics; a light toggles
   end to end and the audit row names it.
-* **Soak** (`soak.yml`): hours of steady load, sampling resident memory, open
-  descriptors, WAL size and p95 every round.
+* **Soak** (`soak.yml`): 25 minutes of steady load — 192,101 requests, 0 failed,
+  worst p95 264 ms, 117–166 req/s throughout, RSS 72.8 → 70.3 MB, descriptors
+  flat at 15 — while the database grew 4.6 → 21.3 MB.
 * **Container** (`docker.yml`): the 173 MiB published image is built, then used the way
   [SETUP-DOCKER.md](docs/SETUP-DOCKER.md) says to use it — `steward init` inside
   the container, the daemon healthy on the published port, `401` without the

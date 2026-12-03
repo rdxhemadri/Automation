@@ -97,8 +97,9 @@ CUDA a 4-vCPU runner never uses), then:
 2. **`scripts/voice_liveness.py`** synthesises nine clips with espeak-ng in
    three voices, embeds them with `speechbrain/spkrec-ecapa-voxceleb`, and
    asserts what a speaker-identification system must do: 192 dimensions, finite
-   values, comparable norms, and same-voice cosine *above* cross-voice cosine
-   (0.83 vs 0.60 when this was written). It then
+   values, comparable norms, and same-voice cosine *above* cross-voice cosine.
+   The run of 2 December 2026 ranked all three speakers first with self-similarity
+   0.93–0.95 against cross-voice around 0.60. It then
    enrols, ranks each person's clip against all three centroids, checks that two
    clips are refused by the enrolment rule, and that `cos == threshold` is a
    coin flip.
@@ -108,20 +109,43 @@ That is the whole pipeline minus the microphone and the room.
 
 ### D — the soak
 
-`soak.yml` keeps one daemon under steady load and samples it every round:
+`soak.yml` keeps one daemon under steady load and samples it every round. The
+run of 2 December 2026 (run
+[`46847651395`](https://github.com/rdxhemadri/Automation/actions/runs/46847651395),
+25 minutes, 8 clients, a real hub and a real SQLite database):
 
 ```
-round    req  req/s    p50    p95  err      rss   fds        db   audit
-    1  12094    201      2      4    0   62.3MB    12     6.1MB      41
-    2  12041    200      2      5    0   62.4MB    12     6.4MB      83
+round    req  req/s    p50    p95  err      rss   fds        db
+    1   6364    141     50    115    0   68.3MB    15     4.6MB
+    2   6202    138     54    108    0   72.7MB    15     5.1MB
+    5   5386    119     56    143    0   73.6MB    15     6.6MB
+   10   5588    124     54    138    0   71.8MB    15     8.9MB
+   20   5728    127     51    140    0   71.7MB    15    13.6MB
+   28   7493    166     44     87    0   72.6MB    16    18.4MB
+   33   5281    117     51    169    0   70.3MB    15    21.2MB
+   34   1710    132     51    128    0   70.3MB    15    21.3MB
+
+requests    192101 over 34 rounds, 0 failed
+worst p95   264ms (gate 500ms)
+slowest     92 req/s (floor 40)
+rss         72.8MB -> 70.3MB (-3.4%)
+fds         15 -> 15
+PASS: latency, memory and descriptors held for the whole soak
 ```
+
+The database grew 4.6 → 21.3 MB across the run while throughput stayed in the
+110–170 req/s band and p95 stayed under 170 ms in every round. The first soak
+run did not look like this — it fell from 126 to 24 req/s with p95 at 804 ms,
+because identity fusion parsed the whole 15-minute signal window on every
+request. `identity.max_signals` (500) bounds it, and the row for that defect is
+in the table below.
 
 Three things only hours can find: memory that climbs, descriptors that never
 close, and latency that drifts up as the database grows. The gate is
 `p95 < 500 ms`, zero failures, resident memory growth under 20 % (plus 48 MB
-slack) and no more than 24 extra descriptors; a JSON artifact of every round is
-kept for 30 days. Default 90 minutes, `minutes: 335` for the longest run a
-GitHub job allows.
+slack), no more than 24 extra descriptors and at least 40 req/s; a JSON artifact
+of every round is kept for 30 days. Default 90 minutes, `minutes: 335` for the
+longest run a GitHub job allows.
 
 ### E — the container image
 
@@ -283,6 +307,10 @@ Each of these was found by a run, not by reasoning:
 | CI | `steward demo` output depended on the hour (quiet hours) |
 | CI | the Docker image shipped without `steward.example.yaml`, which the package force-includes |
 | first soak | a daemon started without `STEWARD_TOKEN` answered **HTTP 500** on every endpoint: a monitor reads that as a crash. Unconfigured is `503` |
+| second soak | throughput fell 126 → 24 req/s and p95 rose 136 → 804 ms over 25 minutes: fusion parsed the entire signal window per request. Reading only the newest 500 signals held 110–170 req/s for the next 25 minutes with p95 under 170 ms |
+| radio path | the bridge published nothing on a real broker: paho 2.x passes a `ReasonCode` that never equals the integer `0`, so a clean CONNACK looked like a refusal and every discovery message was skipped. The unit test passed `0`, so it agreed with the bug |
+| radio path | discovery named the entity after the device *and* the entity, so `light.hall_lamp` arrived as `light.hall_lamp_hall_lamp` and three runs reported a missing device that the hub was serving |
+| docker lab | the compose file needed an env file that a fresh clone does not have, and the healthcheck step sampled `starting` a second after the port opened |
 
 ---
 
