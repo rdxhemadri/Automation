@@ -15,6 +15,23 @@ biometric embeddings, or performs a side effect. Everything else is a thin
 client. That is why the guardrail claims are checkable: there is one choke
 point (`ActionExecutor.execute`) and it is ~200 lines.
 
+<img src="assets/architecture.svg" alt="Steward components: signals, identity service, policy engine, MCP servers, one Hermes profile per person" width="880">
+
+### One request, end to end
+
+1. A sensor, microphone, OS login or usage row becomes a `Signal` and is written
+   to SQLite (`signals`).
+2. `IdentityService.refit()` fuses the recent signals plus behaviour priors into
+   one `Estimate`: person, decision, confidence, margin, and the contributions
+   that produced it. The decision is written to `decisions`.
+3. Hermes calls a tool on one of the three MCP servers; the server forwards the
+   call to the daemon with the bearer token. It owns no device logic.
+4. `ActionExecutor.execute()` runs `policy.authorize()` first — hard denies, the
+   person's deny list, role, quiet hours, confirmation — then the identity gate
+   for account actions, and only then the adapter.
+5. The result, the reason and the risk are appended to `audit`. A refusal is a
+   row, not an exception.
+
 ```
 ┌──────────────┐   signals    ┌───────────────────────────────────────┐
 │ mic / cam    │─────────────▶│                                       │

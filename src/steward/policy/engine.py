@@ -19,7 +19,7 @@ Design rules
 from __future__ import annotations
 
 import fnmatch
-import time
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from datetime import time as dtime
@@ -33,12 +33,19 @@ RISK_TABLE: dict[str, Risk] = {
     "home.scene": Risk.LOW,
     "home.security": Risk.HIGH,
     "home.lock": Risk.CRITICAL,
+    # Locking up is safe; unlocking is hard-denied above, so the tooltip the
+    # model gets is "use the automation", not "ask for confirmation".
+    "home.lock.lock": Risk.LOW,
     "home.camera": Risk.HIGH,
     "home.alarm": Risk.CRITICAL,
     # Desktop
     "desktop.read": Risk.LOW,
     "desktop.open_app": Risk.LOW,
     "desktop.open_url": Risk.LOW,
+    # Both act on the *already identified* person, never on someone else's
+    # account: open_service uses the current profile, not a switch.
+    "desktop.open_service": Risk.LOW,
+    "desktop.focus_app": Risk.LOW,
     "desktop.input": Risk.MEDIUM,
     "desktop.switch_account": Risk.MEDIUM,
     "desktop.shell": Risk.CRITICAL,
@@ -77,6 +84,16 @@ IMMUTABLE_DENY = (
 #: Suffixes that count as read-only for an unidentified person.
 READ_ONLY_SUFFIXES = (".read", ".status", ".list", ".explain")
 
+#: The only shape an action name may take. Anything else — capitals, padding,
+#: a zero-width space, a path separator — is refused before the deny list is
+#: even consulted. Without this, ``Home.Lock.Unlock`` is an action nobody has
+#: heard of, and an unclassified verb is merely HIGH risk rather than hard-denied.
+VALID_ACTION = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")
+
+
+def normalize_action(action: str) -> str:
+    return (action or "").strip().lower()
+
 _RISK_ORDER = {Risk.LOW: 0, Risk.MEDIUM: 1, Risk.HIGH: 2, Risk.CRITICAL: 3}
 
 
@@ -105,7 +122,7 @@ class PolicyDecision:
 
 
 def risk_of(action: str) -> Risk:
-    action = (action or "").strip()
+    action = normalize_action(action)
     if not action:
         return Risk.HIGH
     if action in RISK_TABLE:
@@ -158,9 +175,20 @@ def authorize(
     now: datetime | None = None,
 ) -> PolicyDecision:
     """Decide whether ``person`` may perform ``action`` right now."""
-    risk = risk_of(action)
     person_id = person.id if person else None
-    hard_deny = tuple(policy.get("hard_deny") or ()) + IMMUTABLE_DENY
+    raw_action = action or ""
+    action = normalize_action(action)
+    if not VALID_ACTION.fullmatch(action):
+        # A malformed name is not "an action we do not know yet"; it is not an
+        # action at all. Refusing it here is what stops case and whitespace
+        # variants from becoming a bypass once a future build adds a verb.
+        return PolicyDecision(raw_action, person_id, Risk.HIGH, False, False,
+                              f"invalid action name: {raw_action!r}")
+
+    risk = risk_of(action)
+    hard_deny = tuple(
+        normalize_action(pattern) for pattern in (policy.get("hard_deny") or ())
+    ) + IMMUTABLE_DENY
 
     if matches_any(action, hard_deny):
         return PolicyDecision(action, person_id, risk, False, False,
@@ -208,7 +236,13 @@ def authorize(
         return PolicyDecision(action, person_id, risk, False, True,
                               "guest action needs a human confirmation")
 
-    if risk is not Risk.CRITICAL and _quiet_for(person, now or datetime.now(), site):
+    # Quiet hours gate side effects. Reading a state at 2 a.m. wakes nobody, and
+    # blocking it would leave the agent unable to answer "is the door locked?".
+    if (
+        risk is not Risk.CRITICAL
+        and not action.endswith(READ_ONLY_SUFFIXES)
+        and _quiet_for(person, now or datetime.now(), site)
+    ):
         extra = person.permissions.get("extra_allow", [])
         if matches_any(action, extra):
             return PolicyDecision(action, person_id, risk, True, False,
@@ -217,17 +251,3 @@ def authorize(
                               "quiet hours: ask before acting")
 
     return PolicyDecision(action, person_id, risk, True, False, "allowed")
-
-
-def confirmation_token(person: Person, action: str, ttl: float = 120.0) -> str:
-    """Short-lived token a UI can hand back after a human confirms.
-
-    Kept deliberately simple: the daemon stores the issued token; the LLM never
-    sees or invents one. (Redis/HMAC is overkill for a single-host product.)
-    """
-    import hashlib
-    import secrets
-
-    nonce = secrets.token_hex(8)
-    raw = f"{person.id}|{action}|{int(time.time())}|{nonce}"
-    return hashlib.sha256(raw.encode()).hexdigest()

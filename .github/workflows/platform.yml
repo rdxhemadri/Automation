@@ -1,0 +1,70 @@
+name: Platforms
+
+# The Windows and macOS code paths are not decoration: `quser` instead of `who`,
+# PowerShell AppActivate instead of a window manager, backslash profile paths,
+# and a real uvicorn + SQLite daemon on each filesystem. They only exist on
+# those runners, so that is where they are tested — real Chrome included, which
+# is the assertion the Linux lab has to skip for snap-packaged Chromium.
+#
+# Private-repo minutes are billed at 2x on Windows and 10x on macOS, so this is
+# manual + weekly rather than every push.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Sunday 05:00 UTC, after the soak has finished.
+    - cron: "0 5 * * 0"
+  push:
+    branches: [main]
+    paths:
+      - "src/steward/adapters/**"
+      - "src/steward/cli.py"
+      - "scripts/desktop_check.py"
+      - ".github/workflows/platform.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows - quser, PowerShell focus, real Chrome
+          - os: macos-latest
+            name: macOS - console login, open -a, real Chrome
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[dev]"
+
+      - name: Lint
+        run: python -m ruff check src tests tools scripts
+
+      - name: Unit tests
+        run: python -m pytest -q
+
+      - name: Demo and doctor (no config, no hardware, no network)
+        run: python scripts/desktop_check.py
+
+      - name: What the runner could not do
+        if: always()
+        run: python -c "import platform; print(platform.platform())"

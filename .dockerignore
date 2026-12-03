@@ -1,0 +1,38 @@
+# Keep the build context to source only: no secrets, no state, no venv.
+.git
+.github
+.venv
+venv
+env
+__pycache__
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+
+# Local state — never inside the image. It lives in the ./var volume.
+var
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+steward.yaml
+
+# Not needed to build or run the package.
+tests
+docs
+deploy
+examples
+tools
+scripts
+*.md
+!README.md
+LICENSE
+CHANGELOG.md
+CONTRIBUTING.md
+demos

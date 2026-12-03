@@ -1,0 +1,116 @@
+name: Soak
+
+# The integration workflow answers "does it work in four minutes". This answers
+# "does it still work in hour three": resident memory, open descriptors, WAL
+# growth and p95 drift, sampled every round against a real hub and a real SQLite
+# database. A job may run for six hours; this one is capped just under that.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long to soak (335 = five and a half hours)"
+        type: string
+        default: "90"
+      concurrency:
+        description: "Concurrent clients for the whole run"
+        type: string
+        default: "8"
+  schedule:
+    # Saturday 22:00 UTC, so the result is there on Monday morning.
+    - cron: "0 22 * * 6"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    name: soak (${{ inputs.minutes || '90' }} min)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      STEWARD_TOKEN: soak-token
+      MINUTES: ${{ inputs.minutes || '90' }}
+      CONCURRENCY: ${{ inputs.concurrency || '8' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install Steward
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[dev,lab]"
+
+      - name: Start the real hub
+        run: |
+          docker compose -f deploy/lab/docker-compose.yml up -d --wait \
+            --wait-timeout 900 mosquitto homeassistant
+          docker compose -f deploy/lab/docker-compose.yml ps
+
+      - name: Bootstrap Home Assistant
+        run: |
+          eval "$(python scripts/ha_bootstrap.py --base-url http://127.0.0.1:8123 --timeout 300)"
+          echo "HA_URL=$HA_URL" >> "$GITHUB_ENV"
+          echo "HA_TOKEN=$HA_TOKEN" >> "$GITHUB_ENV"
+
+      - name: Start the daemon
+        run: |
+          nohup python -m steward.cli run --config deploy/lab/soak.yaml \
+            --db /tmp/soak.db --port 8790 > /tmp/soak-daemon.log 2>&1 &
+          echo $! > /tmp/daemon.pid
+          for _ in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8790/healthz > /dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:8790/healthz | head -c 300
+          echo
+          echo "daemon pid $(cat /tmp/daemon.pid)"
+
+      - name: Soak it
+        # A wedged daemon must fail this step, not hold the job for six hours.
+        timeout-minutes: 40
+        run: |
+          # `| tee` would hide the exit status, and a soak that reports FAIL but
+          # exits 0 is worse than no soak at all.
+          set -o pipefail
+          python -u scripts/soak.py \
+            --base-url http://127.0.0.1:8790 \
+            --token "$STEWARD_TOKEN" \
+            --pid "$(cat /tmp/daemon.pid)" \
+            --db /tmp/soak.db \
+            --minutes "$MINUTES" \
+            --concurrency "$CONCURRENCY" \
+            --max-p95 500 \
+            --min-rps 40 \
+            --json-out /tmp/soak.json | tee /tmp/soak.log
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-${{ github.run_id }}
+          path: |
+            /tmp/soak.log
+            /tmp/soak.json
+            /tmp/soak-daemon.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Daemon log tail
+        if: always()
+        run: tail -60 /tmp/soak-daemon.log || true
+
+      - name: Stop the lab
+        if: always()
+        run: |
+          kill "$(cat /tmp/daemon.pid)" 2>/dev/null || true
+          docker compose -f deploy/lab/docker-compose.yml down -v --remove-orphans

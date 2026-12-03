@@ -1,0 +1,73 @@
+name: Voice and microphone
+
+# The two voice questions a cloud can answer without a person in the room:
+#   1. does a live 16 kHz capture path deliver intact audio? (PulseAudio pipe
+#      source: the same interface a USB microphone presents)
+#   2. does the ECAPA model actually separate speakers, end to end, with real
+#      speech at real volume? (espeak-ng, three voices, real embeddings)
+# What it cannot answer is whether the customer's microphone hears them, which
+# is `steward doctor --voice` on site.
+#
+# Torch is installed from the CPU wheel index: the default Linux wheel drags in
+# ~3 GB of CUDA that a 4-vCPU runner will never use.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  voice:
+    name: microphone + speaker separation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install audio and speech tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            espeak-ng pulseaudio pulseaudio-utils alsa-utils
+
+      - name: Install the voice extras (CPU torch)
+        run: |
+          python -m pip install -U pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu \
+            torch torchaudio
+          python -m pip install -e ".[dev,voice]"
+          python -c "import torch, torchaudio, speechbrain; print('torch', torch.__version__)"
+
+      - name: Capture from a live source
+        run: python scripts/mic_check.py --seconds 3
+
+      - name: Separate speakers with the real model
+        run: python scripts/voice_liveness.py
+
+      - name: Doctor reports the model
+        run: |
+          python -m steward.cli doctor --config steward.example.yaml --voice \
+            | tee /tmp/doctor.log
+          grep -q "\[PASS\] voice model" /tmp/doctor.log
+
+      - name: Upload the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voice-diagnostics
+          path: /tmp/doctor.log
+          if-no-files-found: ignore
+          retention-days: 14

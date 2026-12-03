@@ -1,0 +1,93 @@
+# A disposable lab: the real device plane, a real model server, and the real
+# desktop stack, on one machine.
+#
+#   docker compose -f deploy/lab/docker-compose.yml up -d --wait
+#   python scripts/ha_bootstrap.py            # prints HA_URL + HA_TOKEN
+#
+# Home Assistant is the genuine upstream image with the `demo:` integration, so
+# Steward talks to real REST endpoints and real entity ids, not doubles. Ollama
+# is real too (CPU), small model by default. Steward itself runs on the host,
+# because its desktop tools need a session — under Xvfb on a CI runner, or on
+# the customer's machine.
+#
+# Nothing here is exposed publicly beyond the loopback-friendly ports.
+name: steward-lab
+
+services:
+  # A real broker for the simulated Zigbee coordinator
+  # (scripts/radio_bridge.py). Mosquitto is genuine; only the radio is missing.
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: steward-lab-mqtt
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: steward-lab-ha
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    ports:
+      # CI and the lab both reach it on loopback. Never port-forward this.
+      - "127.0.0.1:8123:8123"
+    volumes:
+      # Seeded config is read-only: the container writes its own database and
+      # onboarding state into the named volume, so a run is repeatable.
+      - ./ha-config/configuration.yaml:/config/configuration.yaml:ro
+      - ha-config:/config
+    environment:
+      TZ: Etc/UTC
+    healthcheck:
+      # Probe the frontend root, not /auth/providers: until the owner account
+      # exists Home Assistant answers that endpoint with HTTP 400
+      # (message_code "onboarding_required"), so a healthcheck that insists on
+      # 200 there marks a perfectly healthy hub unhealthy forever. `/` returns
+      # 200 before and after onboarding. python3 is guaranteed to exist (this is
+      # a Python app); busybox wget is the fallback. First boot with `demo:`
+      # takes 2-4 minutes on a shared runner, hence the generous retries.
+      test:
+        - CMD-SHELL
+        - >-
+          python3 -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8123/', timeout=5)"
+          || wget -q -O /dev/null http://127.0.0.1:8123/
+      interval: 5s
+      timeout: 10s
+      retries: 90
+      start_period: 30s
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: steward-lab-ollama
+    restart: unless-stopped
+    profiles: ["llm"]
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 10s
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    container_name: steward-lab-ollama-pull
+    profiles: ["llm"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+    entrypoint: ["/bin/sh", "-c", "ollama pull \"$$OLLAMA_MODEL\""]
+    restart: "no"
+
+volumes:
+  ha-config:
+  ollama:

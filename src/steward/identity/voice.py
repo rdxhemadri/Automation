@@ -93,13 +93,37 @@ class VoiceMatcher:
                 run_opts={"device": self.device},
             )
 
-    def embed_file(self, path: str | Path) -> list[float]:
-        self.ensure()
-        import torchaudio  # type: ignore
+    def _load_mono_16k(self, path: str | Path):
+        """Read any clip to a 16 kHz mono float tensor.
 
-        signal, _sample_rate = torchaudio.load(str(path))
+        Decoding goes through ``soundfile`` (already in the voice extra) rather
+        than ``torchaudio.load``: since torchaudio 2.9 that call delegates to
+        torchcodec, and without it every clip fails with "TorchCodec is
+        required" — which is what the first real CI run reported. torchaudio is
+        still used for resampling, which needs no codec.
+        """
+        import torch
+
+        try:
+            import soundfile  # type: ignore
+
+            data, rate = soundfile.read(str(path), dtype="float32", always_2d=True)
+            signal = torch.from_numpy(data.T)  # (channels, frames)
+        except Exception:  # noqa: BLE001 - fall back to torchaudio for odd formats
+            import torchaudio  # type: ignore
+
+            signal, rate = torchaudio.load(str(path))
         if signal.shape[0] > 1:  # downmix to mono
             signal = signal.mean(dim=0, keepdim=True)
+        if int(rate) != 16_000:
+            import torchaudio.functional as audio_functional  # type: ignore
+
+            signal = audio_functional.resample(signal, int(rate), 16_000)
+        return signal
+
+    def embed_file(self, path: str | Path) -> list[float]:
+        self.ensure()
+        signal = self._load_mono_16k(path)
         embedding = self._classifier.encode_batch(signal)  # type: ignore[union-attr]
         return [float(x) for x in embedding.squeeze().tolist()]
 

@@ -36,13 +36,16 @@ def explain_identity() -> dict:
 
 
 @mcp.tool()
-def person_profile(person_id: str = "") -> dict:
+def person_profile(person_id: str = "self") -> dict:
     """Return a person's profile: Hermes profile, usual apps, account labels.
 
     Args:
-        person_id: Person to look up; omit for the currently identified person.
+        person_id: Person to look up; `self` (the default) means whoever Steward
+            has identified. Use a real id only when the person asked by name.
+
+    Account labels are redacted unless that person is the one identified.
     """
-    return get("/v1/people", person=person_id)
+    return get("/v1/people", person=person_id or "self")
 
 
 @mcp.tool()
@@ -62,6 +65,10 @@ def enroll_voice(person_id: str, wav_paths: list[str]) -> dict:
 
     Enrolment is a high-risk action and needs human confirmation plus a known
     person. Audio never leaves the machine; only the embedding is stored.
+
+    In practice enrolment is an operator task run once at setup:
+    `steward enroll <person> --voice clip1.wav ...`. This tool only works when a
+    human has confirmed the action, which chat alone cannot do.
     """
     return act("identity.enroll", person_id=person_id, wav_paths=wav_paths)
 

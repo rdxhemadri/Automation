@@ -12,15 +12,18 @@ and the release process, not about running a site — that is
 
 | Job | What it proves |
 |---|---|
-| `ruff check src tests` | style and obvious bugs |
+| `ruff check src tests tools scripts` | style and obvious bugs |
 | `pytest -q` on Python 3.10, 3.12, 3.13 | the core works on the whole supported range, not just the machine it was written on |
 | `steward demo` in an empty directory | the first command a stranger runs still works with no config, no hardware and no network |
+| `first run` job: clone into `$RUNNER_TEMP`, `pip install -e .`, then `tools/onboard_check.py` | the documented install path works on the pushed commit, not just in a developer's tree: `init`, `doctor`, daemon auth, `/ui`, `redteam`, `pilot`, `apply --plan`, `shadow` |
+| `tests/test_docs.py` (inside `pytest`) | every documented `steward` command and flag parses, every relative link resolves, and the version in `pyproject.toml`, `Dockerfile` and `__init__` agree |
 | `steward doctor --config steward.example.yaml` | the shipped example site is valid and the hard denies are intact |
 | wheel content check | the Hermes plugin, the MCP servers and the example site are actually in the package |
 | `docker build` | the daemon image still builds |
 
-Voice and face extras are **not** installed in CI (~2 GB of torch). That is why
-`identity/voice.py` and any model loading are import-guarded inside functions:
+Voice and face extras are **not** installed in the per-push job (~2 GB of torch);
+the weekly `voice.yml` job installs CPU torch and the real model. That is why
+`identity/voice.py` and any model loading stay import-guarded inside functions:
 an import at module level would break the base install. Keep it that way.
 
 Run the same thing locally before pushing:
@@ -28,6 +31,35 @@ Run the same thing locally before pushing:
 ```bash
 make test && make lint
 ```
+
+### The workflows that use real hardware
+
+Five of them, each answering a question doubles cannot. None is part of the
+required status checks, because each needs minutes and gigabytes, and a red run
+there usually means upstream moved (a new Home Assistant release, a changed demo
+entity, a browser that moved), not that a pull request broke something.
+
+| Workflow | Question | Cadence |
+|---|---|---|
+| `integration.yml` | real hub, real model, real broker, real Chrome? | on demand + weekly |
+| `platform.yml` | Windows and macOS kernels, real Chrome, `quser`, PowerShell focus? | on demand + weekly |
+| `voice.yml` | live 16 kHz capture and real speaker separation? | on demand + weekly |
+| `soak.yml` | still healthy in hour three: RSS, descriptors, WAL, p95? | on demand + weekly |
+| `docker.yml` | does the image the docs tell people to pull actually install and run? | every push touching `src/`, `Dockerfile`, compose; publishes to GHCR on `main` and tags |
+
+See [LAB.md](LAB.md) for what each one does and what it still cannot prove.
+`integration.yml` is the answer to "the unit tests use doubles, so how do you
+know?" — it starts Home Assistant, Ollama and Mosquitto in containers,
+bootstraps the hub without a browser, runs `tests/integration` under Xvfb with a
+real Chrome, and load-tests the daemon. It:
+
+* it takes ~10 minutes,
+* it downloads gigabytes,
+* and a red build there usually means upstream moved (a new Home Assistant
+  release, a changed demo entity), not that a pull request broke something.
+
+When it goes red, check whether the failure is pinned to a Home Assistant image
+tag before blaming the code.
 
 ## 2. Protect the branch
 
@@ -163,7 +195,28 @@ Every refusal is an audit row with a reason. Ask for the row, not a screenshot.
       release. If not, say so in the release notes: the honest status section in
       the README is more valuable than an implied guarantee.
 
-## 10. Where things live
+## 10. Figures
+
+The diagrams in the README and in `IDENTITY.md`, `ARCHITECTURE.md` and
+`SECURITY.md` are generated, not drawn:
+
+```bash
+python tools/make_figures.py
+```
+
+| Figure | Source of truth |
+|---|---|
+| `docs/assets/architecture.svg` | the shipped components, in request order |
+| `docs/assets/fusion.svg` | `identity/fusion.py`, imported and plotted |
+| `docs/assets/risk-matrix.svg` | `RISK_TABLE` in `policy/engine.py`, counted |
+| `docs/assets/demo.svg` | the real stdout of `steward demo` |
+
+Change a weight, a threshold or a risk class and the figures change with it. CI
+re-runs the generator and fails if `docs/assets` is stale, so the README cannot
+quietly become a lie. Plain SVG keeps them crisp at any zoom and reviewable in a
+diff; no image tooling is needed on a contributor's machine.
+
+## 11. Where things live
 
 | Change | File |
 |---|---|
@@ -172,3 +225,4 @@ Every refusal is an audit row with a reason. Ask for the row, not a screenshot.
 | config surface a customer edits | `src/steward/config.py`, `steward.example.yaml` |
 | what `steward init` writes | `src/steward/hermes/profiles.py` |
 | a customer-facing guide | `docs/SETUP-*.md`, linked from `docs/README.md` |
+| a README diagram | `tools/make_figures.py` → `docs/assets/` (never hand-edit the SVG) |

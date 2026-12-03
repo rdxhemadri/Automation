@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 
 DAEMON = os.environ.get("STEWARD_URL", "http://127.0.0.1:8790").rstrip("/")

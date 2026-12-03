@@ -27,6 +27,8 @@ the daemon, anti-tamper on the host, hardware attestation.
 
 ## Controls, concretely
 
+<img src="assets/risk-matrix.svg" alt="Risk matrix of every shipped action, with the hard-denied ones marked" width="880">
+
 1. **Single choke point.** Every side effect goes through
    `ActionExecutor.execute` (`src/steward/actions.py`). MCP tools cannot reach an
    adapter directly — they call the daemon.

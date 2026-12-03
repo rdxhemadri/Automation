@@ -30,11 +30,29 @@ class ConfigError(ValueError):
 class IdentitySettings:
     half_life_seconds: float = 90.0
     max_age_seconds: float = 900.0
+    # Fusion reads the newest signals in the window, not every one of them. A
+    # signal 15 minutes old contributes ~0.1 % of the weight of a fresh one with
+    # a 90 s half-life, so the tail above this bound cannot change a decision —
+    # but it can turn a 24/7 daemon into a database scan. A household produces a
+    # few signals a minute; 500 is hours of evidence and a hard ceiling on work
+    # per request.
+    max_signals: int = 500
     confident_margin: float = 1.5
     confident_floor: float = 2.0
     candidate_floor: float = 1.0
     require_strong_signal: bool = True
     weights: dict[str, float] = field(default_factory=dict)
+    # Provenance. When ``sources`` is non-empty, ``/v1/signals`` only accepts a
+    # signal whose ``source`` is listed; when ``require_signature`` is on, every
+    # signal must also carry an HMAC over its fields and a single-use nonce.
+    # This is what stops a stray process on the same machine from minting an
+    # ``explicit`` signal at 0.99 and declaring the wrong person present.
+    require_signature: bool = False
+    sources: dict[str, str] = field(default_factory=dict)
+    nonce_ttl_seconds: float = 900.0
+    # Per-kind ceilings on how old a signal may be when it arrives. A voice
+    # print is stale in two minutes; an OS login stays true for a session.
+    max_age_by_kind: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -52,6 +70,24 @@ class Config:
     people: dict[str, Person]
     raw: dict[str, Any] = field(default_factory=dict)
     path: Path | None = None
+    budget: dict[str, Any] = field(default_factory=dict)
+    privacy: dict[str, Any] = field(default_factory=dict)
+
+    def with_identity(self, **overrides: Any) -> Config:
+        """A copy with identity settings replaced — used by ``steward replay``.
+
+        Replaying a day must never mutate the live configuration, and the
+        returned object shares nothing mutable with this one.
+        """
+        import dataclasses
+
+        return dataclasses.replace(
+            self,
+            identity=dataclasses.replace(self.identity, **overrides),
+            raw=dict(self.raw),
+            budget=dict(self.budget),
+            privacy=dict(self.privacy),
+        )
 
     # -- lookups -----------------------------------------------------------
     def person(self, person_id: str) -> Person | None:
@@ -85,6 +121,14 @@ class Config:
             if person.browser_profiles.get(app, "").strip().lower() == profile.strip().lower():
                 return person
         return None
+
+
+def _as_bool(value: Any, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _as_tuple(value: Any) -> tuple[str, ...]:
@@ -148,15 +192,38 @@ def parse_config(raw: dict[str, Any], path: Path | None = None) -> Config:
         raise ConfigError("at least one person must have role: owner")
 
     ident_raw = raw.get("identity") or {}
+    sources = {str(k).strip(): str(v) for k, v in (ident_raw.get("sources") or {}).items()}
+    for name, secret in sources.items():
+        if not name:
+            raise ConfigError("identity.sources has an empty source name")
+        if len(secret) < 16:
+            raise ConfigError(
+                f"identity.sources.{name} must be at least 16 characters; "
+                "generate one with `steward signal-key " + name + "`"
+            )
     identity = IdentitySettings(
         half_life_seconds=float(ident_raw.get("half_life_seconds", 90)),
         max_age_seconds=float(ident_raw.get("max_age_seconds", 900)),
+        max_signals=int(ident_raw.get("max_signals", 500)),
         confident_margin=float(ident_raw.get("confident_margin", 1.5)),
         confident_floor=float(ident_raw.get("confident_floor", 2.0)),
         candidate_floor=float(ident_raw.get("candidate_floor", 1.0)),
-        require_strong_signal=bool(ident_raw.get("require_strong_signal", True)),
+        require_strong_signal=_as_bool(ident_raw.get("require_strong_signal"), True),
         weights={str(k): float(v) for k, v in (ident_raw.get("weights") or {}).items()},
+        require_signature=_as_bool(ident_raw.get("require_signature"), False),
+        sources=sources,
+        nonce_ttl_seconds=float(ident_raw.get("nonce_ttl_seconds", 900)),
+        max_age_by_kind={
+            str(k): float(v) for k, v in (ident_raw.get("max_age_by_kind") or {}).items()
+        },
     )
+    if identity.require_signature and not sources:
+        raise ConfigError(
+            "identity.require_signature is on but identity.sources is empty; "
+            "add one key per sensor with `steward signal-key <name>`"
+        )
+    if identity.nonce_ttl_seconds <= 0:
+        raise ConfigError("identity.nonce_ttl_seconds must be positive")
     if identity.half_life_seconds <= 0:
         raise ConfigError("identity.half_life_seconds must be positive")
 
@@ -178,6 +245,8 @@ def parse_config(raw: dict[str, Any], path: Path | None = None) -> Config:
         people=people,
         raw=raw,
         path=path,
+        budget=dict(raw.get("budget") or {}),
+        privacy=dict(raw.get("privacy") or {}),
     )
 
 

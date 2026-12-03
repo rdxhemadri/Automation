@@ -1,7 +1,22 @@
 # Roadmap
 
-This repository is **v0.1: a working foundation**, not a finished product. The
-order below is chosen so each phase is sellable on its own.
+This repository is **v0.3.0: an installable, measurable product**, not a
+finished one. The order below is chosen so each phase is sellable on its own.
+
+## v0.3.0 — operator completeness (shipped 2026-12-03)
+
+- [x] Anonymous first install: compose builds locally, registry pull optional
+- [x] `steward pilot` — the five measured numbers, with sample-size honesty
+- [x] Signed sensor signals: allowlist, HMAC, per-kind age, anti-replay
+- [x] `steward replay` — re-decide a window offline, diff the flips
+- [x] Home Assistant Assist bridge + reference conversation agent
+- [x] Adversarial corpus through the real executor, in CI
+- [x] Microphone gateway with a structural no-audio-retention guarantee
+- [x] `steward shadow` — observe-only mode and a sign-off report
+- [x] `steward apply` — drift report and targeted repair
+- [x] `steward privacy export|delete|policy`
+- [x] Local UI: identity + evidence, audit, "It's me"
+- [x] Cost and latency ledger with a monthly cap and a local fallback
 
 ## v0.1 — foundation (this repo)
 
@@ -21,10 +36,11 @@ order below is chosen so each phase is sellable on its own.
       device_tracker and ESPresense/Bermuda)
 - [ ] Face matcher using InsightFace (opt-in, licence-checked) with the same
       fusion weights
-- [ ] Voice gateway: a small always-on listener that segments speech, calls
-      `POST /v1/signals/voice`, and never stores audio
-- [ ] Confirmation endpoint with short-lived tokens, plus a minimal local web UI
-      ("It's me" button, audit view, enrol page)
+- [x] Voice gateway: a small always-on listener that segments speech, calls
+      `POST /v1/signals/voice`, and never stores audio *(0.3.0: `steward listen`)*
+- [x] Confirmation endpoint with short-lived tokens, plus a minimal local web UI
+      ("It's me" button, audit view, enrol page) *(0.3.0: `steward ui`; the
+      enrolment page is still to do)*
 - [ ] `steward calibrate` that measures false accepts on a labelled set of clips
 - [ ] Windows service installer (MSI or `sc.exe`) and a launchd plist generator
 

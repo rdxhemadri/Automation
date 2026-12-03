@@ -22,9 +22,9 @@ Expected output, roughly:
 Steward demo - Rao Residence
 3 people, dry run: nothing is unlocked, switched or launched.
 
-1. identity   arjun / confident (confidence 0.99)
-   evidence   voice      +2.24  demo: voice
-   evidence   device     +1.08  demo: phone on the network
+1. identity   arjun / confident (confidence 1.00)
+   evidence   voice      +5.97  demo: voice
+   evidence   device     +2.54  demo: phone on the network
 
 2. tools
    home.read                ok       read the house

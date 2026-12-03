@@ -1,0 +1,39 @@
+# Seeded by `deploy/lab/docker-compose.yml` (mounted read-only at
+# /config/configuration.yaml). Everything else in /config is created by Home
+# Assistant itself, so a lab run is disposable: `docker compose down -v`.
+#
+# `demo:` is Home Assistant's own synthetic house — lights, covers, climate,
+# media players, locks, sensors and people — with real entity ids and a real
+# REST API. Steward talks to it exactly as it would to a customer's hub, which
+# is the point: no doubles, no mocking.
+
+homeassistant:
+  name: Steward Lab
+  latitude: 0
+  longitude: 0
+  elevation: 0
+  unit_system: metric
+  time_zone: Etc/UTC
+
+demo:
+
+http:
+
+# The radio path lives entirely in MQTT discovery, exactly as a real
+# zigbee2mqtt install appears to Home Assistant:
+#
+#   scripts/ha_bootstrap.py --mqtt-broker mosquitto   adds the broker entry
+#   scripts/radio_bridge.py                          publishes the devices
+#
+# Nothing is declared here because Home Assistant 2026 removed YAML setup for
+# MQTT; a `mqtt:` block is rejected outright with "'broker' is an invalid
+# option". Keeping this file honest is the point of the lab.
+
+logger:
+  default: warning
+  logs:
+    homeassistant.components.http: warning
+    # Discovery problems are otherwise silent: the broker delivers the retained
+    # config, the entity never appears, and nothing says why. Debug level puts
+    # the received payload and the rejection reason in the job's log artifact.
+    homeassistant.components.mqtt: debug

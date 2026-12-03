@@ -2,15 +2,38 @@
 
 from __future__ import annotations
 
+import time
+
 from steward import db
 from steward.actions import ActionExecutor
 from steward.identity.service import IdentityService
+from steward.models import Signal, SignalKind
 
 
 def make_executor(config, conn, fake_ha, tmp_path):
     service = IdentityService(config, conn)
     return ActionExecutor(config, service, conn, ha=fake_ha,
                           profiles_root=tmp_path / "profiles", dry_run=True), service
+
+
+def test_a_supplied_clock_also_governs_identity(config, conn, fake_ha, tmp_path):
+    """The demo pins its clock; the identity gate has to use the same one.
+
+    A signal ingested at the pinned clock is fresh there and long expired at the
+    real clock, so the two calls below disagree on purpose. If the gate reads the
+    wall clock instead, the pinned-clock call is refused — which is exactly the
+    bug this pins down.
+    """
+    executor, service = make_executor(config, conn, fake_ha, tmp_path)
+    pinned = time.time() - 4_000
+    service.ingest(Signal(kind=SignalKind.VOICE, person="arjun", score=0.95,
+                          source="test", at=pinned))
+
+    args = {"service": "youtube", "app": "chrome"}
+    assert executor.execute("desktop.switch_account", args, person_id="arjun",
+                            now=pinned).ok
+    stale = executor.execute("desktop.switch_account", args, person_id="arjun")
+    assert not stale.ok and "confident" in stale.reason
 
 
 def test_home_read_returns_summary(config, conn, fake_ha, tmp_path):

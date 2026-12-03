@@ -90,19 +90,33 @@ launchctl load ~/Library/LaunchAgents/com.steward.daemon.plist
 launchctl list | grep steward
 ```
 
-### Docker (control plane only)
+### Docker — the daemon in a container (all platforms)
 
 ```bash
-docker compose up -d
-docker compose logs -f steward
+docker compose run --rm -it steward steward init   # once: config, token, profiles
+docker compose up -d                              # restart: unless-stopped
+docker compose exec steward steward doctor
+docker compose logs -f --tail 100 steward
 ```
 
-The image runs the daemon. It cannot drive a GUI — no desktop session, no
-browsers. Use it for an always-on home/office hub on a server, and run Hermes on
-the desktop machine whose screen people use, with the MCP block pointing at
-`http://<server>:8790` (see [HERMES-INTEGRATION.md](HERMES-INTEGRATION.md) for
-`STEWARD_URL`). Change the bind to `0.0.0.0` inside the container and publish
-`127.0.0.1:8790:8790` only if Hermes is on the same host.
+Docker Desktop for Windows and macOS, plain Docker on Linux and Docker Desktop
+inside WSL2 all use the same three commands; the image is the same one the
+`docker` workflow builds and publishes. Set `STEWARD_UID=$(id -u)` and
+`STEWARD_GID=$(id -g)` on Linux and WSL2 so the files in `var/` belong to you.
+
+Everything the install owns is `var/` — `steward.yaml`, `.env`, `steward.db`
+(with the audit log and voice prints) and `hermes/`. Back that one directory up
+and nothing is left over on the host. Upgrades are `docker compose pull &&
+docker compose up -d`; there is no migration step in 0.x.
+
+The container runs the control plane. It cannot open your browser or launch a
+desktop app — no GUI session inside a container. For desktop control, run Hermes
+on the machine whose screen people use with `STEWARD_URL` pointing at this
+daemon ([HERMES-INTEGRATION.md](HERMES-INTEGRATION.md)); for a headless install,
+use the optional `hermes` compose profile with a chat gateway.
+
+Full guide, including the Windows/WSL2 specifics and a symptom table:
+[SETUP-DOCKER.md](SETUP-DOCKER.md).
 
 ---
 
@@ -130,6 +144,31 @@ What to watch:
 Resource footprint: the daemon is a FastAPI process with SQLite, typically well
 under 150 MB. Voice adds ~600 MB when the speaker model is loaded; it is lazy, so
 a text-only install never pays it.
+
+### Measured capacity
+
+Numbers from the load test in [LAB.md](LAB.md) (`scripts/stress.py`), on a
+16-core machine, 24 concurrent clients, a mixed read/write workload:
+
+| Machine | Load | Throughput | p50 / p95 / p99 | Errors |
+|---|---|---|---|---|
+| 16-core laptop | 1,600 requests, 16 clients | 257 req/s | 51 / 87 / 107 ms | 0 |
+| GitHub `ubuntu-24.04`, 4 vCPU | 2,400 requests, 24 clients (the CI gate) | 186–218 req/s | 91–110 / 215–248 / 272–344 ms | 0 |
+
+The second row is the number that matters for a client: four shared vCPUs, a
+real Home Assistant and a real model server on the same box, and p95 still has
+~2× headroom against the 400 ms gate.
+
+A household generates a few requests a minute. The daemon is not the bottleneck
+at any realistic size; if p95 climbs, look for a second process holding the
+SQLite write lock rather than adding hardware.
+
+Run it yourself before a site visit:
+
+```bash
+python scripts/stress.py --base-url http://127.0.0.1:8790 \
+  --token "$STEWARD_TOKEN" --concurrency 24 --requests 2400
+```
 
 ---
 
@@ -217,12 +256,18 @@ sqlite3 var/steward.db "select at, person, action, risk, outcome from audit orde
 sqlite3 var/steward.db "select at, person, decision, confidence from decisions order by id desc limit 20;"
 ```
 
-`policy.audit_retention_days` (default 90) is the documented retention window;
-prune with a cron job if you need it enforced:
+`server.audit_retention_days` (default 90) is the retention window, and the
+daemon enforces it on every start: signals older than twice `identity.max_age_seconds`
+are dropped, and decisions plus audit rows older than the window are deleted.
+Nothing needs a cron job, and `steward run` reports the counts in the audit log.
 
-```sql
-DELETE FROM audit WHERE at < strftime('%s','now') - 90*86400;
-DELETE FROM signals WHERE at < strftime('%s','now') - 86400;
+To apply it immediately without waiting for a restart:
+
+```bash
+python -c "from steward import db; from steward.config import load_config; \
+c=load_config(); print(db.enforce_retention(db.init_db('var/steward.db'), \
+signal_max_age=c.identity.max_age_seconds, \
+audit_retention_days=(c.raw.get('server') or {}).get('audit_retention_days', 90)))"
 ```
 
 Biometric deletion: `DELETE FROM enrollments WHERE person_id = 'arjun';` — that

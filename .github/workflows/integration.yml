@@ -1,0 +1,156 @@
+name: Real-stack integration
+
+# Runs Steward against a real Home Assistant, a real local model server, a real
+# Chrome under a virtual display, and a real load test — on GitHub's free
+# 4-vCPU / 16 GB Ubuntu runner. This is the cloud answer to "it passed the unit
+# tests"; see docs/LAB.md for the always-free VM that runs the same thing for
+# days instead of minutes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_stress:
+        description: "Also run the load test"
+        type: boolean
+        default: true
+      ollama_model:
+        description: "Model to pull (CPU inference; keep it small)"
+        type: string
+        default: "qwen2.5:1.5b"
+  schedule:
+    # Weekly, Monday 04:00 UTC: catches Home Assistant image drift.
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: real hub + real model + real browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Chrome's sandbox cannot start inside CI images; the runner is already a
+      # disposable VM. Never set this on a customer's desktop.
+      STEWARD_BROWSER_NO_SANDBOX: "1"
+      OLLAMA_MODEL: ${{ inputs.ollama_model || 'qwen2.5:1.5b' }}
+      STEWARD_TOKEN: integration-token
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install Steward
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[dev,lab]"
+
+      - name: Start the lab (Home Assistant + Ollama + MQTT broker)
+        run: |
+          docker compose -f deploy/lab/docker-compose.yml --profile llm up -d \
+            --wait --wait-timeout 900 mosquitto homeassistant ollama
+          docker compose -f deploy/lab/docker-compose.yml --profile llm run --rm ollama-pull
+          docker compose -f deploy/lab/docker-compose.yml ps
+
+      - name: Install a browser and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb x11-utils
+          wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo apt-get install -y /tmp/chrome.deb
+          google-chrome --version
+          docker compose -f deploy/lab/docker-compose.yml logs homeassistant | tail -20
+
+      # The published port and the container's own loopback are two different
+      # network namespaces; when they disagree, the failure reads like "the hub
+      # is down" when it is not. This prints both sides before we depend on it.
+      - name: Check the lab from both sides of the container boundary
+        run: |
+          set -x
+          curl -sS -m 10 -o /dev/null -w 'host -> 127.0.0.1:8123: %{http_code}\n' \
+            http://127.0.0.1:8123/ || echo 'host -> 127.0.0.1:8123: unreachable'
+          docker compose -f deploy/lab/docker-compose.yml exec -T homeassistant \
+            python3 -c "import urllib.request as u; print('container -> 127.0.0.1:8123:', u.urlopen('http://127.0.0.1:8123/', timeout=5).status)" || true
+          docker compose -f deploy/lab/docker-compose.yml exec -T homeassistant \
+            sh -c 'cat /proc/net/tcp /proc/net/tcp6' | awk 'NR==1 || $2 ~ /:1FBB$/'
+          docker compose -f deploy/lab/docker-compose.yml ps
+
+      - name: Bootstrap Home Assistant (no browser needed)
+        run: |
+          eval "$(python scripts/ha_bootstrap.py --base-url http://127.0.0.1:8123 --timeout 300 \
+            --mqtt-broker mosquitto)"
+          echo "HA_URL=$HA_URL" >> "$GITHUB_ENV"
+          echo "HA_TOKEN=$HA_TOKEN" >> "$GITHUB_ENV"
+          curl -fsS -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/" \
+            | python -c "import json,sys; print('HA says:', json.load(sys.stdin)['message'])"
+
+      - name: Real-stack integration tests
+        env:
+          STEWARD_INTEGRATION: "1"
+          OLLAMA_URL: http://127.0.0.1:11434
+          MQTT_HOST: 127.0.0.1
+          MQTT_PORT: "1883"
+        run: |
+          xvfb-run -a --server-args="-screen 0 1280x1024x24" \
+            pytest tests/integration -q -ra --durations=10
+
+      - name: Start a daemon for the load test
+        if: ${{ github.event_name == 'schedule' || inputs.run_stress }}
+        run: |
+          python -m steward.cli run --config steward.example.yaml \
+            --db /tmp/stress.db --port 8790 > /tmp/stress-daemon.log 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8790/healthz > /dev/null 2>&1; then break; fi
+            sleep 0.5
+          done
+          curl -fsS http://127.0.0.1:8790/healthz | head -c 200
+
+      - name: Load test the daemon
+        if: ${{ github.event_name == 'schedule' || inputs.run_stress }}
+        run: |
+          python scripts/stress.py --base-url http://127.0.0.1:8790 \
+            --token "$STEWARD_TOKEN" --concurrency 24 --requests 2400 --max-p95 400
+
+      - name: Doctor against the real hub
+        run: |
+          python -m steward.cli doctor --config steward.example.yaml | tee /tmp/doctor.log
+          grep -q "\[PASS\] home assistant" /tmp/doctor.log
+
+      - name: Container logs
+        if: always()
+        run: |
+          {
+            docker compose -f deploy/lab/docker-compose.yml ps -a
+            echo '--- health'
+            docker inspect --format '{{.Name}} {{.State.Status}} {{json .State.Health}}' \
+              steward-lab-ha steward-lab-ollama steward-lab-mqtt 2>&1
+          } > /tmp/lab-state.log || true
+          docker compose -f deploy/lab/docker-compose.yml logs --no-color > /tmp/lab-containers.log || true
+          cat /tmp/lab-state.log
+          tail -50 /tmp/lab-containers.log
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-diagnostics
+          path: |
+            /tmp/doctor.log
+            /tmp/stress-daemon.log
+            /tmp/lab-containers.log
+            /tmp/lab-state.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Stop the lab
+        if: always()
+        run: docker compose -f deploy/lab/docker-compose.yml down -v --remove-orphans

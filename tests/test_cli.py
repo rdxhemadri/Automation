@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import os
+import time
+
+import pytest
 
 from steward.cli import main
 
@@ -29,6 +32,47 @@ def test_simulate_runs_in_an_empty_directory(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
 
     assert main(["simulate", "arjun"]) == 0
+
+
+def test_demo_is_repeatable_and_leaves_no_database(tmp_path, monkeypatch, capsys):
+    """A second run must print the same decision, and the site DB stays clean."""
+    _isolate(tmp_path, monkeypatch)
+    monkeypatch.delenv("STEWARD_DB", raising=False)
+
+    assert main(["demo"]) == 0
+    first = capsys.readouterr().out
+    assert main(["demo"]) == 0
+    second = capsys.readouterr().out
+
+    assert first == second
+    assert not (tmp_path / "var" / "steward.db").exists()
+
+
+@pytest.mark.skipif(
+    not hasattr(time, "tzset"),
+    reason="Windows has no time.tzset: TZ cannot be changed inside the process",
+)
+def test_demo_prints_the_same_transcript_at_any_hour(tmp_path, monkeypatch, capsys):
+    """Quiet hours follow the wall clock; the demo must not.
+
+    The README figure is generated from this output, and a check that compares
+    a regenerated figure against the committed one went red purely because the
+    job ran at 06:29 instead of midday.
+    """
+    _isolate(tmp_path, monkeypatch)
+    monkeypatch.delenv("STEWARD_DB", raising=False)
+
+    transcripts = []
+    for zone in ("UTC", "Pacific/Kiritimati"):
+        monkeypatch.setenv("TZ", zone)
+        time.tzset()
+        assert main(["demo"]) == 0
+        transcripts.append(capsys.readouterr().out)
+    monkeypatch.delenv("TZ", raising=False)
+    time.tzset()
+
+    assert transcripts[0] == transcripts[1]
+    assert "quiet hours" not in transcripts[0]
 
 
 def test_act_never_falls_back_to_the_example_site(tmp_path, monkeypatch, capsys):
