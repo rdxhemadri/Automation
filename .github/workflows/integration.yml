@@ -86,7 +86,8 @@ jobs:
 
       - name: Bootstrap Home Assistant (no browser needed)
         run: |
-          eval "$(python scripts/ha_bootstrap.py --base-url http://127.0.0.1:8123 --timeout 300)"
+          eval "$(python scripts/ha_bootstrap.py --base-url http://127.0.0.1:8123 --timeout 300 \
+            --mqtt-broker mosquitto)"
           echo "HA_URL=$HA_URL" >> "$GITHUB_ENV"
           echo "HA_TOKEN=$HA_TOKEN" >> "$GITHUB_ENV"
           curl -fsS -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/" \

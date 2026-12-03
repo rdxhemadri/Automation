@@ -98,11 +98,19 @@ def main() -> int:
         if not all(math.isfinite(x) for vectors in embeddings.values()
                    for vector in vectors for x in vector):
             failures.append("embeddings contain NaN or infinity")
+        # ECAPA's encoder does not L2-normalise; `cosine()` does, which is why
+        # the numbers below are comparable. What matters is that the norms are
+        # finite and in the same range for every clip: a wildly different norm
+        # is a sign the audio reached the model wrong.
         norms = [math.sqrt(sum(x * x for x in vector))
                  for vectors in embeddings.values() for vector in vectors]
-        print(f"norm      {min(norms):.3f} .. {max(norms):.3f}")
-        if not all(0.9 < norm < 1.1 for norm in norms):
-            failures.append(f"embeddings are not unit-ish: {min(norms):.3f}..{max(norms):.3f}")
+        print(f"norm      {min(norms):.1f} .. {max(norms):.1f} (un-normalised; cosine() normalises)")
+        if not all(math.isfinite(norm) and norm > 0 for norm in norms):
+            failures.append(f"embedding norms are invalid: {min(norms)}..{max(norms)}")
+        elif max(norms) / min(norms) > 1.5:
+            failures.append(
+                f"embedding norms vary by {max(norms) / min(norms):.1f}x "
+                f"({min(norms):.1f}..{max(norms):.1f}): some audio reached the model wrong")
 
         # Same speaker, different sentences vs different speakers, same words.
         within = mean([cosine(embeddings[p][i], embeddings[p][j])

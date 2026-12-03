@@ -125,6 +125,31 @@ smart plug: [SETUP-HOME-ASSISTANT.md](SETUP-HOME-ASSISTANT.md).
 
 ## 4. Steward
 
+Two ways to install this step. **Docker** is shorter and leaves no Python on the
+host; the venv below is the way to change Steward itself.
+
+**Option A — Docker (Windows, macOS, Linux, WSL2).** Docker Desktop running is
+the only prerequisite.
+
+```bash
+git clone https://github.com/rdxhemadri/Automation.git
+cd Automation
+mkdir -p var
+docker compose run --rm -it steward steward init     # builds steward:local on first use
+docker compose up -d
+docker compose exec steward steward doctor
+```
+
+No registry login: the compose file builds the image from the checkout. Once the
+GHCR package is public, `STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker
+compose up -d --pull always` uses the published image instead.
+
+That writes `steward.yaml`, `.env` and the Hermes profiles **inside `var/`**, and
+the daemon listens on `127.0.0.1:8790`, same as Option B. Full guide:
+[SETUP-DOCKER.md](SETUP-DOCKER.md).
+
+**Option B — Python venv.**
+
 ```bash
 git clone https://github.com/rdxhemadri/Automation.git
 cd Automation
@@ -172,7 +197,7 @@ and `hard denies` are not.
 Terminal 1:
 
 ```bash
-steward run
+steward run                        # Docker: already running, `docker compose ps`
 ```
 
 Terminal 2:

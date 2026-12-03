@@ -19,36 +19,21 @@ demo:
 
 http:
 
-# The radio path, as far as software goes: a real broker, a simulated Zigbee
-# coordinator (scripts/radio_bridge.py), and the exact topics zigbee2mqtt
-# publishes. Brightness/colour are omitted on purpose — they are radio
-# features, and pretending to test them would be worse than not doing it.
-mqtt:
-  broker: mosquitto
-  port: 1883
-  discovery: false
-
-light:
-  - platform: mqtt
-    name: "Hall lamp"
-    unique_id: lab_hall_lamp
-    command_topic: "zigbee2mqtt/hall_lamp/set"
-    state_topic: "zigbee2mqtt/hall_lamp/state"
-    payload_on: "ON"
-    payload_off: "OFF"
-    optimistic: false
-    qos: 1
-
-sensor:
-  - platform: mqtt
-    name: "Kitchen plug power"
-    unique_id: lab_kitchen_plug_power
-    state_topic: "zigbee2mqtt/kitchen_plug/power"
-    unit_of_measurement: "W"
-    device_class: power
-    state_class: measurement
+# The radio path lives entirely in MQTT discovery, exactly as a real
+# zigbee2mqtt install appears to Home Assistant:
+#
+#   scripts/ha_bootstrap.py --mqtt-broker mosquitto   adds the broker entry
+#   scripts/radio_bridge.py                          publishes the devices
+#
+# Nothing is declared here because Home Assistant 2026 removed YAML setup for
+# MQTT; a `mqtt:` block is rejected outright with "'broker' is an invalid
+# option". Keeping this file honest is the point of the lab.
 
 logger:
   default: warning
   logs:
     homeassistant.components.http: warning
+    # Discovery problems are otherwise silent: the broker delivers the retained
+    # config, the entity never appears, and nothing says why. Debug level puts
+    # the received payload and the rejection reason in the job's log artifact.
+    homeassistant.components.mqtt: debug

@@ -19,6 +19,9 @@ pip install -e .                      # text/behaviour install
 pip install -e ".[voice]"             # + speaker identification (~2 GB of torch)
 ```
 
+Prefer containers? [SETUP-DOCKER.md](SETUP-DOCKER.md) does this whole page with
+one image and one `var/` directory, on Windows, macOS, Linux and WSL2.
+
 `[voice]` is optional and heavy. Without it, identity still works from device
 presence, OS session and behaviour — it simply caps at `candidate` and asks
 before switching an account.

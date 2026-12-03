@@ -88,7 +88,8 @@ docker compose -f deploy/lab/docker-compose.yml --profile llm up -d --wait \
 docker compose -f deploy/lab/docker-compose.yml --profile llm run --rm ollama-pull
 
 step "Bootstrapping Home Assistant (owner account + long-lived token)"
-eval "$(python scripts/ha_bootstrap.py --base-url http://127.0.0.1:8123)"
+eval "$(python scripts/ha_bootstrap.py --base-url http://127.0.0.1:8123 \
+  --mqtt-broker mosquitto)"
 export HA_URL HA_TOKEN
 curl -fsS -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/" \
   | python -c "import json,sys; print('HA:', json.load(sys.stdin)['message'])"

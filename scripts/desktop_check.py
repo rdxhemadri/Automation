@@ -97,6 +97,16 @@ def check_browser(workdir: Path) -> None:
     finally:
         for pid in (arjun.pid, priya.pid):
             _terminate(pid)
+        # Chrome flushes its profile on the way out. Deleting the tree while it
+        # is still writing fails on macOS with "Directory not empty", so wait
+        # for the processes we started before the caller removes anything.
+        _wait_gone([arjun.pid, priya.pid], timeout=20)
+
+
+def _wait_gone(pids: list[int | None], timeout: float) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline and any(_alive(pid) for pid in pids):
+        time.sleep(0.2)
 
 
 def _alive(pid: int | None) -> bool:
@@ -262,7 +272,8 @@ def main() -> int:
     print(f"python    {sys.version.split()[0]} ({sys.executable})")
     print(f"repo      {REPO}\n")
 
-    with tempfile.TemporaryDirectory(prefix="steward-desktop-") as raw:
+    with tempfile.TemporaryDirectory(prefix="steward-desktop-",
+                                     ignore_cleanup_errors=True) as raw:
         workdir = Path(raw)
         check_cli(workdir)
         check_apps()

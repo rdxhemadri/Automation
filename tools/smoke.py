@@ -57,7 +57,11 @@ def http(url: str, *, token: str | None = TOKEN, payload: dict | None = None,
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read().decode() or "{}"
-            return response.status, json.loads(body)
+            try:
+                return response.status, json.loads(body)
+            except ValueError:
+                # /ui is HTML; a status check is all this test needs.
+                return response.status, {"raw": body[:200]}
     except urllib.error.HTTPError as exc:
         body = exc.read().decode() or "{}"
         try:
@@ -148,6 +152,26 @@ def daemon_checks(port: int, workdir: Path) -> None:
         check("refusals are audited",
               bool(rows) and "denied" in outcomes and "ok" in outcomes,
               f"{len(rows)} rows")
+
+        status, body = http(f"{base}/v1/usage", payload={
+            "model": "gpt-4o-mini", "prompt_tokens": 1000,
+            "completion_tokens": 100, "latency_ms": 250,
+        })
+        check("model usage is recorded",
+              status == 200 and (body or {}).get("recorded", {}).get("cost_usd", 0) > 0,
+              f"${(body or {}).get('recorded', {}).get('cost_usd', 0):.6f}")
+
+        status, body = http(f"{base}/v1/usage?days=1")
+        check("cost is reported back",
+              status == 200 and (body or {}).get("summary", {}).get("calls") == 1,
+              f"{((body or {}).get('summary') or {}).get('calls')} call(s)")
+
+        status, body = http(f"{base}/healthz", token=None)
+        check("healthz reports live mode",
+              (body or {}).get("mode") == "live", str((body or {}).get("mode")))
+
+        status, body = http(f"{base}/ui", token=None)
+        check("the local UI is served", status == 200, f"HTTP {status}")
     finally:
         process.terminate()
         try:

@@ -1,21 +1,87 @@
+# Steward in Docker — the control plane, on a machine that stays on.
+#
+#   docker compose run --rm -it steward steward init   # once: config + profiles
+#   docker compose up -d                               # daemon, restarts on boot
+#   docker compose exec steward steward doctor
+#
+# Works the same on Docker Desktop for Windows and macOS, on Linux, and inside
+# WSL2 with Docker Desktop integration. Full guide: docs/SETUP-DOCKER.md
+#
+# The optional `hermes` service (profile: hermes) runs the agent harness in a
+# container too, sharing the same Hermes data directory. It cannot drive the
+# host's desktop; use it with a gateway (Telegram/Discord) or only for the
+# Home Assistant half of the product.
+name: steward
+
 services:
   steward:
-    build: .
+    # Built from this checkout by default: `docker compose up -d` must work for
+    # someone who has never authenticated to a registry. For the published
+    # image, set STEWARD_IMAGE and ask for a pull explicitly:
+    #   STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker compose up -d --pull always
+    image: ${STEWARD_IMAGE:-steward:local}
+    build:
+      context: .
     container_name: steward
     restart: unless-stopped
-    env_file:
-      - .env
+    init: true
+    # No env_file: the entrypoint loads /data/.env, which `steward init` writes
+    # inside the volume. Compose therefore works on a fresh clone with no
+    # configuration at all, before the first `docker compose run`.
     environment:
+      # Set these on Linux/WSL2 so files the container creates are yours:
+      #   STEWARD_UID=$(id -u) STEWARD_GID=$(id -g) docker compose up -d
+      STEWARD_UID: ${STEWARD_UID:-10001}
+      STEWARD_GID: ${STEWARD_GID:-10001}
       STEWARD_CONFIG: /data/steward.yaml
       STEWARD_DB: /data/var/steward.db
+      HERMES_HOME: /data/hermes
+      # Override anything from /data/.env here or in a repo-root .env.
+      STEWARD_TOKEN: ${STEWARD_TOKEN:-}
     ports:
-      # Loopback only: the daemon holds the Home Assistant token.
+      # Loopback only: the daemon holds the Home Assistant token and the
+      # per-person profile tokens. Put a reverse proxy in front if you need it
+      # from another machine.
       - "127.0.0.1:8790:8790"
     volumes:
-      - ./steward.yaml:/data/steward.yaml:ro
-      - ./var:/data/var
+      # One directory is the whole installation: steward.yaml, var/steward.db,
+      # hermes/ profiles, cache. Back this up and you have backed up Steward.
+      - ./var:/data
+      # Already have a config at the repo root? Mount it over the volume copy:
+      # - ./steward.yaml:/data/steward.yaml:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8790/healthz', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8790/healthz', timeout=4)"]
       interval: 30s
       timeout: 5s
+      start_period: 15s
       retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional: the Hermes agent harness, same ./var/hermes directory as Steward.
+  # Enable with `docker compose --profile hermes up -d` after a first
+  # `docker compose run --rm steward steward init`, which writes the profiles.
+  #
+  # Needs a model: cloud key in ./var/hermes/.env, or a reachable Ollama on the
+  # host (`host.docker.internal` is the host from inside a container).
+  hermes:
+    image: nousresearch/hermes-agent:latest
+    container_name: steward-hermes
+    profiles: ["hermes"]
+    restart: unless-stopped
+    init: true
+    command: ["gateway", "run"]
+    environment:
+      STEWARD_URL: http://steward:8790
+      STEWARD_TOKEN: ${STEWARD_TOKEN:-}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./var/hermes:/opt/data
+    depends_on:
+      steward:
+        condition: service_healthy

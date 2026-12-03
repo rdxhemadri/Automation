@@ -84,27 +84,16 @@ def db_bytes(path: str | None) -> int | None:
     return total or None
 
 
-def audit_rows(base: str, token: str) -> int | None:
-    try:
-        request = urllib.request.Request(
-            f"{base}/v1/audit?limit=1",
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        with urllib.request.urlopen(request, timeout=10) as response:
-            payload = json.loads(response.read().decode() or "{}")
-    except (urllib.error.URLError, OSError, ValueError):
-        return None
-    total = payload.get("total")
-    if isinstance(total, int):
-        return total
-    rows = payload.get("audit") or []
-    return len(rows) if rows else None
-
-
 # -- one round -------------------------------------------------------------
 
 def one_round(base: str, token: str, people: list[str], concurrency: int,
-              seconds: float) -> tuple[stress.Stats, float]:
+              seconds: float) -> tuple[stress.Stats, float, int]:
+    """One round of load. The third value is how many clients never came back.
+
+    A soak harness that hangs with the daemon is not a harness: if a client is
+    still blocked well after the round should have ended, that is the finding,
+    and it is reported as a wedged daemon rather than a job that never finishes.
+    """
     stats = stress.Stats()
     stop_at = time.time() + seconds
     threads = [
@@ -116,9 +105,10 @@ def one_round(base: str, token: str, people: list[str], concurrency: int,
     started = time.perf_counter()
     for thread in threads:
         thread.start()
+    give_up = time.time() + seconds * 3 + 30
     for thread in threads:
-        thread.join()
-    return stats, time.perf_counter() - started
+        thread.join(timeout=max(0.1, give_up - time.time()))
+    return stats, time.perf_counter() - started, sum(t.is_alive() for t in threads)
 
 
 # -- main ------------------------------------------------------------------
@@ -138,6 +128,8 @@ def main() -> int:
     parser.add_argument("--rss-slack-mb", type=float, default=48.0,
                         help="ignore growth below this, so a small process is not punished")
     parser.add_argument("--max-fd-growth", type=int, default=24)
+    parser.add_argument("--min-rps", type=float, default=0.0,
+                        help="fail if any round falls below this throughput")
     parser.add_argument("--json-out", default="")
     args = parser.parse_args()
 
@@ -164,14 +156,15 @@ def main() -> int:
     print(f"target {base}  pid {args.pid or '?'}  concurrency {args.concurrency}")
     print(f"soaking for {args.minutes:.0f} min in {args.round_seconds:.0f}s rounds")
     print(f"{'round':>5} {'req':>6} {'req/s':>6} {'p50':>6} {'p95':>6} "
-          f"{'err':>4} {'rss':>8} {'fds':>5} {'db':>9} {'audit':>7}")
+          f"{'err':>4} {'rss':>8} {'fds':>5} {'db':>9}")
 
     rounds: list[dict] = []
     index = 0
     while time.time() < deadline:
         index += 1
         seconds = max(5.0, min(args.round_seconds, deadline - time.time()))
-        stats, elapsed = one_round(base, args.token, people, args.concurrency, seconds)
+        stats, elapsed, stuck = one_round(base, args.token, people,
+                                          args.concurrency, seconds)
         total = len(stats.latencies)
         failures = sum(stats.errors.values())
         row = {
@@ -182,22 +175,25 @@ def main() -> int:
             "p50": round(statistics.median(stats.latencies) * 1000, 1) if total else 0.0,
             "p95": round(stats.percentile(0.95) * 1000, 1),
             "errors": failures,
+            "stuck_clients": stuck,
             "statuses": dict(sorted(stats.statuses.items())),
             "rss_mb": _round(rss_mb(args.pid)),
             "fds": fd_count(args.pid),
             "db_bytes": db_bytes(args.db),
-            "audit_total": audit_rows(base, args.token),
         }
         p99 = round(stats.percentile(0.99) * 1000, 1)
         rounds.append(row)
         print(f"{index:>5} {total:>6} {row['rps']:>6.0f} {row['p50']:>6.0f} "
               f"{row['p95']:>6.0f} {failures:>4} {_mib(row['rss_mb']):>8} "
               f"{row['fds'] if row['fds'] is not None else '-':>5} "
-              f"{_mib(row['db_bytes']):>9} "
-              f"{row['audit_total'] if row['audit_total'] is not None else '-':>7}"
-              + (f"   (p99 {p99:.0f}ms)" if total else ""))
+              f"{_mib(row['db_bytes']):>9}"
+              + (f"   (p99 {p99:.0f}ms)" if total else ""), flush=True)
         if row["errors"] and row["statuses"]:
             print(f"      statuses {row['statuses']}")
+        if stuck:
+            print(f"      {stuck} client(s) never returned: the daemon stopped answering",
+                  flush=True)
+            break
 
     return _verdict(rounds, args, base)
 
@@ -256,6 +252,8 @@ def _verdict(rounds: list[dict], args, base: str) -> int:
 
     print(f"requests    {total_requests} over {len(rounds)} rounds, {total_errors} failed")
     print(f"worst p95   {worst_p95:.0f}ms (gate {args.max_p95:.0f}ms)")
+    print(f"slowest     {min((r['rps'] for r in rounds[1:]), default=0):.0f} req/s"
+          + (f" (floor {args.min_rps:.0f})" if args.min_rps else ""))
     print(f"statuses    {worst_status}")
     if baseline_rss is not None and final_rss is not None:
         print(f"rss         {baseline_rss:.1f}MB -> {final_rss:.1f}MB "
@@ -265,11 +263,13 @@ def _verdict(rounds: list[dict], args, base: str) -> int:
     db_first, db_last = rounds[0]["db_bytes"], rounds[-1]["db_bytes"]
     if db_first and db_last:
         print(f"database    {db_first / 1024 / 1024:.1f}MB -> {db_last / 1024 / 1024:.1f}MB")
-    audit_first, audit_last = rounds[0]["audit_total"], rounds[-1]["audit_total"]
-    if audit_first is not None and audit_last is not None:
-        print(f"audit rows  {audit_first} -> {audit_last}")
 
     problems: list[str] = []
+    stuck_rounds = [r for r in rounds if r.get("stuck_clients")]
+    if stuck_rounds:
+        problems.append(
+            f"the daemon stopped answering in round {stuck_rounds[0]['round']} "
+            f"({stuck_rounds[0]['stuck_clients']} clients blocked past the deadline)")
     if total_requests == 0:
         problems.append("no requests completed")
     if 500 in worst_status:
@@ -278,6 +278,11 @@ def _verdict(rounds: list[dict], args, base: str) -> int:
         problems.append(f"{total_errors} failed requests")
     if worst_p95 > args.max_p95:
         problems.append(f"p95 reached {worst_p95:.0f}ms > {args.max_p95:.0f}ms")
+    # Latency alone misses a daemon that has slowed to a crawl and therefore
+    # stops queueing: a throughput floor catches decay that p95 hides.
+    slowest = min((r["rps"] for r in rounds[1:]), default=0.0)
+    if args.min_rps and slowest < args.min_rps:
+        problems.append(f"throughput fell to {slowest:.0f} req/s (floor {args.min_rps:.0f})")
     if baseline_rss and final_rss:
         growth = final_rss - baseline_rss
         if growth > max(args.rss_slack_mb, baseline_rss * args.max_rss_growth):

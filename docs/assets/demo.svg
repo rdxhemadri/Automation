@@ -12,8 +12,8 @@
 <text x="28" y="108" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13.5" fill="#e2e8f0" font-weight="600">3 people, dry run: nothing is unlocked, switched or launched.</text>
 <text x="28" y="130" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13" fill="#94a3b8" font-weight="400"></text>
 <text x="28" y="152" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13.5" fill="#7dd3fc" font-weight="700">1. identity   arjun / confident (confidence 1.00)</text>
-<text x="28" y="174" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13" fill="#94a3b8" font-weight="400">   evidence   voice      +6.21  demo: voice</text>
-<text x="28" y="196" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13" fill="#94a3b8" font-weight="400">   evidence   device     +2.64  demo: phone on the network</text>
+<text x="28" y="174" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13" fill="#94a3b8" font-weight="400">   evidence   voice      +5.97  demo: voice</text>
+<text x="28" y="196" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13" fill="#94a3b8" font-weight="400">   evidence   device     +2.54  demo: phone on the network</text>
 <text x="28" y="218" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13" fill="#94a3b8" font-weight="400"></text>
 <text x="28" y="240" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13.5" fill="#7dd3fc" font-weight="700">2. tools</text>
 <text x="28" y="262" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="13.5" fill="#cbd5e1" font-weight="400">   home.read                ok       read the house</text>

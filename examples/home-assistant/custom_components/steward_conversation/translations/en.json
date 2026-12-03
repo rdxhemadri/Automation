@@ -1,0 +1,21 @@
+{
+  "title": "Steward",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Steward",
+        "description": "The Assist bridge started by `steward assist`. It must be reachable from Home Assistant, and the token is the STEWARD_TOKEN from the Steward installation.",
+        "data": {
+          "url": "Bridge URL",
+          "token": "Daemon token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach /healthz on that URL. Is `steward assist` running?"
+    },
+    "abort": {
+      "already_configured": "This bridge is already configured."
+    }
+  }
+}

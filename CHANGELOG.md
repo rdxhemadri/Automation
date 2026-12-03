@@ -4,6 +4,143 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [0.3.0] — 2026-12-03
+
+Operator completeness. The twelve ranked next steps are shipped as commands:
+every claim the docs make now has something that measures or enforces it.
+
+### Added
+
+* **`steward pilot`** — the five numbers in `docs/RESEARCH.md` §8 (false accepts,
+time to identify, profile-switch errors, refusals vs. carried out, cost per day)
+from the audit and ledger tables, as Markdown or JSON. Under 20 confident
+decisions it prints "not enough data for a quote" instead of a rate.
+* **Signal provenance** — per-source HMAC keys, a source allowlist, per-kind
+maximum age, a future-clock guard and single-use nonces. A refused signal is
+audited. `steward signal-key` generates the key and the YAML;
+`steward signal` signs and sends one.
+* **`steward replay`** — re-fuses a recorded window with overridden thresholds
+against the evidence that existed at each decision, and prints the flips.
+Never writes to the live config; there is no `--apply`.
+* **Home Assistant Assist bridge** — `steward assist` speaks HA's conversation
+contract, plus a reference conversation agent in
+`examples/home-assistant/custom_components/`.
+* **Adversarial corpus** — 16 hostile cases (injection text, forged
+confirmation, aliased and malformed verbs, guest/member escalation, identity
+gate) driven through the real executor, asserting a refusal **and** an audit row.
+`steward redteam`, and in CI via `tests/test_adversarial.py`.
+* **Microphone gateway** — `steward listen`: energy VAD, bounded in-memory queue,
+base64 audio straight to the daemon, no clip ever written to disk. File mode
+works without extra dependencies; live capture uses the new `[listen]` extra.
+* **`steward shadow`** — the whole chain in observe-only mode, audited as
+`shadow`, with a report of what would have run, what would have asked, and what
+was refused.
+* **`steward apply`** — desired-state drift between `steward.yaml` and the
+profiles on disk (missing MCP servers, edited `SOUL.md`, stale token, missing
+browser directories, orphan profiles, model drift), and repair of the fixable
+part only.
+* **Privacy lifecycle** — `steward privacy export|delete|policy`: a subject-access
+JSON export that deliberately omits embedding vectors, deletion that keeps the
+audit trail under a pseudonym, and a retention document generated from the live
+configuration.
+* **Local UI** — `steward ui` serves three screens on loopback: identity with the
+evidence table, the audit log, and an "It's me" button that is now the only
+human confirmation path in the product.
+* **Cost and latency ledger** — `POST /v1/usage`, `steward cost`, per-day and
+per-person totals, p50/p95 latency, a monthly projection, and a cap that
+`steward cost --enforce` turns into a move to the local model.
+* **`steward doctor --json`** and new doctor lines for provenance and budget.
+* `scripts/check_registry.py` and `scripts/publish_public.sh`, plus a weekly
+`release-audit` workflow that performs an anonymous `docker pull` the way a
+client would.
+
+### Changed
+
+* **Compose builds locally by default** (`steward:local`). `docker compose up -d`
+now works on a fresh clone with no registry credentials; the published image is
+opt-in via `STEWARD_IMAGE=… --pull always`.
+* **Action names are normalised and validated.** Capitalised, padded or
+zero-width variants are refused as malformed before the deny list is consulted,
+so `Home.Lock.Unlock` can never become an unclassified verb.
+* **The identity gate refuses contradictions.** A caller-supplied `person_id`
+that disagrees with a confident estimate can no longer authorise an
+account switch for someone else.
+
+### Fixed
+
+Found by walking the guides as a first-time user would (a clean clone, an empty
+`HOME`, no Hermes, no hub, no microphone):
+
+* **`steward run` now loads `.env`.** It previously read only the process
+environment, so the token `steward init` had just written was invisible: every
+`/v1/*` request returned 503 and the UI could never connect. `run`, `ui`,
+`assist` and `shadow` load the file; a real environment variable still wins.
+* **`steward apply --plan` is a real flag.** README, the Makefile, the pilot
+report and the generated retention policy all told the reader to run it, and
+argparse rejected it.
+* **`steward ui` no longer fights `steward run` for port 8790.** The documented
+two-terminal flow detected nothing and failed to bind; it now finds the live
+daemon, prints the URL and exits 0. It also crashed with `TypeError` on its own
+progress line, which the new test covers.
+* **`steward redteam` audits into a throwaway database.** Its synthetic
+confirmations were counted as real traffic, so the first `steward pilot` on a
+fresh install reported 15% false accepts and 100% profile-switch errors.
+* **`install.sh` reads the terminal for `init`.** Under `curl … | bash` it saw
+EOF and silently accepted every default.
+* **Doctor separates "missing for `hermes chat`" from "optional integration"**,
+instead of calling a missing Hermes an optional extra.
+* Docs: no guide tells a stranger to `docker pull` the still-private image;
+QUICKSTART builds locally like README and DEPLOYMENT already did; the UI says
+which `.env` to read the token from; troubleshooting covers `python3-venv`.
+
+### Tests
+
+233 tests (104 new), covering provenance and replay, the pilot arithmetic, shadow
+mode, reconcile, privacy, the ledger, the VAD, the Assist contract, the UI shell
+and the adversarial corpus. `tests/test_docs.py` additionally treats the guides
+as an executable contract (every documented command and flag parses, every
+relative link resolves, versions agree), and `tools/onboard_check.py` walks the
+documented first run in CI from a fresh clone.
+
+## [Unreleased]
+
+A container install that is the same on Windows, macOS, Linux and WSL2, and the
+radio bug the new lab found.
+
+### Added
+
+* **A Docker install path** ([SETUP-DOCKER.md](docs/SETUP-DOCKER.md)). One image,
+one `var/` volume holding the config, the SQLite database and the Hermes
+profiles. `steward init` runs inside the container, the entrypoint loads
+`/data/.env` so compose needs no env file, and it remaps the container user to
+`STEWARD_UID`/`STEWARD_GID` so the host can read and delete everything it wrote.
+Multi-stage build (wheels, no compiler at runtime), non-root, `HEALTHCHECK` on
+`/healthz`, OCI labels, `.dockerignore` that keeps secrets and state out. The
+optional `hermes` compose profile runs the harness against the same directory.
+* **`docker.yml`**: builds the image, uses it as the docs say to (`init` inside
+the container, daemon healthy, `401` without the token, volume files owned by the
+caller, image under 400 MiB), and publishes to GHCR on `main` and tags.
+* `Makefile`: `docker-build`, `docker-init`, `docker-up`, `docker-check`.
+
+### Fixed
+
+* **The radio bridge published nothing on a real broker.** `on_connect` tested
+`reason_code != 0`, and paho 2.x passes a `ReasonCode` that never compares equal
+to an int — so a clean CONNACK looked like a refusal, the bridge returned before
+subscribing, and every discovery message was skipped. The stub passed `0`, so the
+unit test agreed with the bug. A fake `ReasonCode` with an `is_failure` flag now
+covers both branches.
+* **The simulated radio devices had doubled entity ids.** A device name plus an
+  entity name made Home Assistant serve `light.hall_lamp_hall_lamp`, so the lab
+  reported a missing device while the hub had it all along. Discovery payloads
+  now set `default_entity_id`, and the test prints what the hub actually has when
+  a device does not appear.
+* **Identity read the whole signal window on every request.** Fusion now takes
+only the newest `identity.max_signals` rows (default 500) out of the 15-minute
+window, which stops throughput decaying as the table fills.
+* **Steady load degraded the daemon.** The soak run showed 126 → 24 req/s and
+p95 136 → 804 ms over 25 minutes; the window scan above was the cause.
+
 ## [0.2.3] — 2026-11-30
 
 A lab that tests the thing clients actually care about, and the concurrency bug

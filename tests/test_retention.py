@@ -35,6 +35,25 @@ def test_old_signals_and_records_are_deleted(config, conn):
     assert remaining == 1
 
 
+def test_identity_reads_only_the_newest_signals_it_needs(config, conn):
+    """A busy site must not make every request parse the whole window.
+
+    Measured at 8 clients before this bound existed: throughput fell from 126 to
+    24 req/s over 25 minutes as the window filled. The bound has to keep the
+    newest rows, not an arbitrary 500.
+    """
+    now = time.time()
+    for index in range(30):
+        db.record_signal(conn, {"kind": "voice", "person": "arjun", "score": 0.9,
+                                "at": now - 30 + index})
+
+    rows = db.recent_signals(conn, 900, now=now, limit=5)
+    assert len(rows) == 5
+    assert [row["at"] for row in rows] == sorted((row["at"] for row in rows), reverse=True)
+    assert max(row["at"] for row in rows) == now - 1
+    assert len(db.recent_signals(conn, 900, now=now)) == 30
+
+
 def test_daemon_applies_retention_on_startup(config, tmp_path):
     from fastapi.testclient import TestClient
 

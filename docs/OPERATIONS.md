@@ -90,19 +90,33 @@ launchctl load ~/Library/LaunchAgents/com.steward.daemon.plist
 launchctl list | grep steward
 ```
 
-### Docker (control plane only)
+### Docker — the daemon in a container (all platforms)
 
 ```bash
-docker compose up -d
-docker compose logs -f steward
+docker compose run --rm -it steward steward init   # once: config, token, profiles
+docker compose up -d                              # restart: unless-stopped
+docker compose exec steward steward doctor
+docker compose logs -f --tail 100 steward
 ```
 
-The image runs the daemon. It cannot drive a GUI — no desktop session, no
-browsers. Use it for an always-on home/office hub on a server, and run Hermes on
-the desktop machine whose screen people use, with the MCP block pointing at
-`http://<server>:8790` (see [HERMES-INTEGRATION.md](HERMES-INTEGRATION.md) for
-`STEWARD_URL`). Change the bind to `0.0.0.0` inside the container and publish
-`127.0.0.1:8790:8790` only if Hermes is on the same host.
+Docker Desktop for Windows and macOS, plain Docker on Linux and Docker Desktop
+inside WSL2 all use the same three commands; the image is the same one the
+`docker` workflow builds and publishes. Set `STEWARD_UID=$(id -u)` and
+`STEWARD_GID=$(id -g)` on Linux and WSL2 so the files in `var/` belong to you.
+
+Everything the install owns is `var/` — `steward.yaml`, `.env`, `steward.db`
+(with the audit log and voice prints) and `hermes/`. Back that one directory up
+and nothing is left over on the host. Upgrades are `docker compose pull &&
+docker compose up -d`; there is no migration step in 0.x.
+
+The container runs the control plane. It cannot open your browser or launch a
+desktop app — no GUI session inside a container. For desktop control, run Hermes
+on the machine whose screen people use with `STEWARD_URL` pointing at this
+daemon ([HERMES-INTEGRATION.md](HERMES-INTEGRATION.md)); for a headless install,
+use the optional `hermes` compose profile with a chat gateway.
+
+Full guide, including the Windows/WSL2 specifics and a symptom table:
+[SETUP-DOCKER.md](SETUP-DOCKER.md).
 
 ---
 

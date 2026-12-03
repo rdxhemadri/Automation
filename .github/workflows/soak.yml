@@ -64,7 +64,7 @@ jobs:
 
       - name: Start the daemon
         run: |
-          nohup python -m steward.cli run --config steward.example.yaml \
+          nohup python -m steward.cli run --config deploy/lab/soak.yaml \
             --db /tmp/soak.db --port 8790 > /tmp/soak-daemon.log 2>&1 &
           echo $! > /tmp/daemon.pid
           for _ in $(seq 1 120); do
@@ -76,8 +76,13 @@ jobs:
           echo "daemon pid $(cat /tmp/daemon.pid)"
 
       - name: Soak it
+        # A wedged daemon must fail this step, not hold the job for six hours.
+        timeout-minutes: 40
         run: |
-          python scripts/soak.py \
+          # `| tee` would hide the exit status, and a soak that reports FAIL but
+          # exits 0 is worse than no soak at all.
+          set -o pipefail
+          python -u scripts/soak.py \
             --base-url http://127.0.0.1:8790 \
             --token "$STEWARD_TOKEN" \
             --pid "$(cat /tmp/daemon.pid)" \
@@ -85,6 +90,7 @@ jobs:
             --minutes "$MINUTES" \
             --concurrency "$CONCURRENCY" \
             --max-p95 500 \
+            --min-rps 40 \
             --json-out /tmp/soak.json | tee /tmp/soak.log
 
       - name: Upload the readings

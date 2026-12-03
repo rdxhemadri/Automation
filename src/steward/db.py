@@ -66,6 +66,29 @@ CREATE TABLE IF NOT EXISTS audit (
     detail  TEXT
 );
 CREATE INDEX IF NOT EXISTS audit_at ON audit(at);
+
+-- One row per accepted signed signal. A replayed nonce cannot be inserted
+-- twice, which is the whole anti-replay mechanism: no clock comparison needed.
+CREATE TABLE IF NOT EXISTS signal_nonces (
+    nonce TEXT PRIMARY KEY,
+    at    REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS signal_nonces_at ON signal_nonces(at);
+
+-- Per-call model accounting. Hermes reports usage; the daemon stores it so a
+-- client can be shown a monthly number instead of a shrug.
+CREATE TABLE IF NOT EXISTS ledger (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    at                REAL NOT NULL,
+    person            TEXT,
+    model             TEXT NOT NULL DEFAULT '',
+    prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd          REAL NOT NULL DEFAULT 0,
+    latency_ms        REAL,
+    source            TEXT
+);
+CREATE INDEX IF NOT EXISTS ledger_at ON ledger(at);
 """
 
 
@@ -181,12 +204,26 @@ def record_signal(conn: sqlite3.Connection, sig: dict[str, Any]) -> None:
     conn.commit()
 
 
-def recent_signals(conn: sqlite3.Connection, max_age: float, now: float | None = None) -> list[dict[str, Any]]:
+def recent_signals(
+    conn: sqlite3.Connection,
+    max_age: float,
+    now: float | None = None,
+    limit: int | None = None,
+) -> list[dict[str, Any]]:
+    """Newest signals inside the window, optionally only the newest ``limit``.
+
+    ``limit`` bounds the work a single identity read can do. Without it, a busy
+    site makes every request scan the whole 15-minute window: measured at 8
+    clients, throughput fell from 126 req/s to 24 req/s over 25 minutes and p95
+    went from 136 ms to 804 ms, purely from reading and parsing the window.
+    """
     now = time.time() if now is None else now
-    rows = conn.execute(
-        "SELECT at, kind, person, score, source, meta FROM signals WHERE at >= ? ORDER BY at DESC",
-        (now - max_age,),
-    ).fetchall()
+    sql = "SELECT at, kind, person, score, source, meta FROM signals WHERE at >= ? ORDER BY at DESC"
+    params: tuple = (now - max_age,)
+    if limit is not None:
+        sql += " LIMIT ?"
+        params += (int(limit),)
+    rows = conn.execute(sql, params).fetchall()
     out = []
     for row in rows:
         item = dict(row)
@@ -329,3 +366,167 @@ def recent_audit(conn: sqlite3.Connection, limit: int = 50) -> list[dict[str, An
         (limit,),
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def audit_rows_since(conn: sqlite3.Connection, since: float,
+                     until: float | None = None) -> list[dict[str, Any]]:
+    """Audit rows in a window, oldest first — the order a report reads in."""
+    until = time.time() if until is None else until
+    rows = conn.execute(
+        "SELECT at, person, action, risk, outcome, detail FROM audit "
+        "WHERE at >= ? AND at <= ? ORDER BY at",
+        (since, until),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+# -- signal provenance -----------------------------------------------------
+
+def claim_nonce(conn: sqlite3.Connection, nonce: str, at: float,
+                ttl: float) -> bool:
+    """Record a nonce exactly once. ``False`` means it is a replay."""
+    conn.execute("DELETE FROM signal_nonces WHERE at < ?", (at - ttl,))
+    cur = conn.execute(
+        "INSERT OR IGNORE INTO signal_nonces (nonce, at) VALUES (?,?)", (nonce, at)
+    )
+    conn.commit()
+    return cur.rowcount == 1
+
+
+def prune_nonces(conn: sqlite3.Connection, older_than: float,
+                 now: float | None = None) -> int:
+    now = time.time() if now is None else now
+    cur = conn.execute("DELETE FROM signal_nonces WHERE at < ?", (now - older_than,))
+    conn.commit()
+    return cur.rowcount
+
+
+# -- replay ----------------------------------------------------------------
+
+def signals_between(conn: sqlite3.Connection, start: float,
+                    end: float) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT at, kind, person, score, source, meta FROM signals "
+        "WHERE at >= ? AND at <= ? ORDER BY at",
+        (start, end),
+    ).fetchall()
+    out = []
+    for row in rows:
+        item = dict(row)
+        item["meta"] = json.loads(item["meta"] or "{}")
+        out.append(item)
+    return out
+
+
+def decisions_between(conn: sqlite3.Connection, start: float,
+                      end: float, limit: int = 5000) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT id, at, person, decision, confidence, payload FROM decisions "
+        "WHERE at >= ? AND at <= ? ORDER BY at LIMIT ?",
+        (start, end, int(limit)),
+    ).fetchall()
+    out = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["payload"] = json.loads(item["payload"] or "{}")
+        except ValueError:
+            item["payload"] = {}
+        out.append(item)
+    return out
+
+
+# -- ledger ----------------------------------------------------------------
+
+def record_ledger(conn: sqlite3.Connection, *, person: str | None, model: str,
+                  prompt_tokens: int = 0, completion_tokens: int = 0,
+                  cost_usd: float = 0.0, latency_ms: float | None = None,
+                  source: str = "", at: float | None = None) -> None:
+    conn.execute(
+        "INSERT INTO ledger (at, person, model, prompt_tokens, completion_tokens, "
+        "cost_usd, latency_ms, source) VALUES (?,?,?,?,?,?,?,?)",
+        (float(at or time.time()), person, model, int(prompt_tokens),
+         int(completion_tokens), float(cost_usd), latency_ms, source),
+    )
+    conn.commit()
+
+
+def ledger_rows(conn: sqlite3.Connection, since: float,
+                until: float | None = None) -> list[dict[str, Any]]:
+    until = time.time() if until is None else until
+    rows = conn.execute(
+        "SELECT at, person, model, prompt_tokens, completion_tokens, cost_usd, "
+        "latency_ms, source FROM ledger WHERE at >= ? AND at <= ? ORDER BY at",
+        (since, until),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+# -- privacy ---------------------------------------------------------------
+
+def person_data(conn: sqlite3.Connection, person: str) -> dict[str, Any]:
+    """Everything this database holds about one person.
+
+    Embedding *vectors* are deliberately summarised, never exported: a JSON
+    file with a voice print in it is a biometric leak waiting to happen.
+    """
+    signals = conn.execute(
+        "SELECT at, kind, score, source FROM signals WHERE person = ? ORDER BY at",
+        (person,),
+    ).fetchall()
+    decisions = conn.execute(
+        "SELECT at, decision, confidence FROM decisions WHERE person = ? ORDER BY at",
+        (person,),
+    ).fetchall()
+    enrollments = conn.execute(
+        "SELECT kind, samples, updated_at, length(vector) AS bytes "
+        "FROM enrollments WHERE person = ?",
+        (person,),
+    ).fetchall()
+    usage = conn.execute(
+        "SELECT app, hour, count FROM usage WHERE person = ? ORDER BY app, hour",
+        (person,),
+    ).fetchall()
+    audit = conn.execute(
+        "SELECT at, action, risk, outcome FROM audit WHERE person = ? ORDER BY at",
+        (person,),
+    ).fetchall()
+    ledger = conn.execute(
+        "SELECT at, model, prompt_tokens, completion_tokens, cost_usd "
+        "FROM ledger WHERE person = ? ORDER BY at",
+        (person,),
+    ).fetchall()
+    return {
+        "signals": [dict(r) for r in signals],
+        "decisions": [dict(r) for r in decisions],
+        "enrollments": [dict(r) for r in enrollments],
+        "usage": [dict(r) for r in usage],
+        "audit": [dict(r) for r in audit],
+        "ledger": [dict(r) for r in ledger],
+    }
+
+
+def delete_person_data(conn: sqlite3.Connection, person: str) -> dict[str, int]:
+    """Erase a person's data, keeping the audit trail attributable to a pseudonym.
+
+    Audit rows are the client's evidence that the system behaved; deleting them
+    on request would destroy the very record a regulator may ask for. The person
+    id is replaced by ``deleted:<hash>`` so the rows survive without naming
+    anybody.
+    """
+    import hashlib
+
+    pseudonym = "deleted:" + hashlib.sha256(f"steward:{person}".encode()).hexdigest()[:12]
+    deleted = {
+        "enrollments": conn.execute("DELETE FROM enrollments WHERE person = ?", (person,)).rowcount,
+        "usage": conn.execute("DELETE FROM usage WHERE person = ?", (person,)).rowcount,
+        "signals": conn.execute("DELETE FROM signals WHERE person = ?", (person,)).rowcount,
+        "decisions": conn.execute("DELETE FROM decisions WHERE person = ?", (person,)).rowcount,
+        "ledger": conn.execute("DELETE FROM ledger WHERE person = ?", (person,)).rowcount,
+    }
+    conn.execute("UPDATE audit SET person = ? WHERE person = ?", (pseudonym, person))
+    conn.commit()
+    deleted["audit_pseudonymised"] = conn.execute(
+        "SELECT COUNT(*) AS n FROM audit WHERE person = ?", (pseudonym,)
+    ).fetchone()["n"]
+    return deleted

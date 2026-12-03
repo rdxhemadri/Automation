@@ -1,0 +1,50 @@
+# The site the soak runs against: the lab hub, on, so the 20 % of the load that
+# is a real `home.read` really goes to Home Assistant instead of failing fast.
+#
+#   steward run --config deploy/lab/soak.yaml
+#
+# HA_URL / HA_TOKEN come from the environment (scripts/ha_bootstrap.py prints
+# them). Deliberately the same shape as a small household: one owner, one member,
+# quiet hours, the hard denies that must never move.
+
+version: 1
+site:
+  name: "Soak Lab"
+  kind: home
+  timezone: "UTC"
+
+server:
+  audit_retention_days: 90
+
+identity:
+  half_life_seconds: 90
+  require_strong_signal: true
+
+policy:
+  quiet_hours: { start: "23:00", end: "06:30" }
+  hard_deny:
+    - home.lock.unlock
+    - home.alarm.disarm
+    - home.camera.disable
+    - finance.*
+    - credentials.*
+    - system.shell
+  allow_guests: false
+
+home_assistant:
+  enabled: true
+  scenes: {}
+
+people:
+  - id: arjun
+    name: Arjun
+    role: owner
+    hermes_profile: arjun
+    browser_profiles: { chrome: "Default" }
+    apps: [calculator]
+  - id: priya
+    name: Priya
+    role: member
+    hermes_profile: priya
+    browser_profiles: { chrome: "Default" }
+    apps: [calculator]

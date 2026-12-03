@@ -70,6 +70,7 @@ class ActionExecutor:
         ha: HomeAssistant | None = None,
         profiles_root: str | Path | None = None,
         dry_run: bool = False,
+        observe_only: bool = False,
     ) -> None:
         self.config = config
         self.service = service
@@ -81,6 +82,10 @@ class ActionExecutor:
             or Path.cwd() / "var" / "browser-profiles"
         )
         self.dry_run = dry_run
+        # Shadow mode: authorise, record, execute nothing. Distinct from
+        # dry_run, which still launches (a real browser window) without
+        # navigating. A shadow install must have no side effect at all.
+        self.observe_only = observe_only
 
     # -- Home Assistant ----------------------------------------------------
     @property
@@ -108,8 +113,15 @@ class ActionExecutor:
         now: float | None = None,
     ) -> ActionResult:
         args = dict(args or {})
-        action = (action or "").strip()
-        estimate = self.service.current()
+        # Normalise once, here. Everything downstream — the deny list, the risk
+        # table, ``_dispatch`` — then sees the same string the policy approved.
+        action = (action or "").strip().lower()
+        # A caller that supplies a clock gets it for identity too, not just for
+        # quiet hours: otherwise a replay or a demo with a pinned clock would
+        # ingest signals at that clock and then judge them against the real one,
+        # which makes them either stale or future-dated depending on the hour.
+        estimate = (self.service.refit(now=now) if now is not None
+                    else self.service.current())
         person = self.config.people.get(person_id) if person_id else self.config.people.get(estimate.person or "")
 
         policy_raw = dict(self.config.raw.get("policy") or {})
@@ -131,17 +143,36 @@ class ActionExecutor:
                                 decision.reason, {}, decision.requires_confirmation)
 
         # Identity gate: some actions need certainty, not a plausible guess.
+        # A caller-supplied ``person_id`` that contradicts a confident estimate
+        # is refused too — otherwise the confident verdict for one person could
+        # authorise an account switch for another.
+        contradicts = bool(
+            person_id and estimate.person and person is not None
+            and estimate.person != person.id
+        )
         identity_gate_failed = action in IDENTITY_GATED and (
-            person is None or estimate.decision is not Decision.CONFIDENT
+            person is None or estimate.decision is not Decision.CONFIDENT or contradicts
         )
         if identity_gate_failed:
             reason = (
+                f"identity is confident about {estimate.person}, not {person.id}; "
+                "ask the right person to confirm"
+                if contradicts else
                 "identity is not confident enough for this action; ask the person to "
                 "confirm or speak a sentence so voice can verify"
             )
             self._audit(person, action, decision.risk.value, "needs_identity", reason, args)
             return ActionResult(False, action, person.id if person else None,
                                 decision.risk.value, reason, {}, True)
+
+        if self.observe_only:
+            # Authorised, identity-gated and about to act: record what would
+            # have happened and stop. This is what `steward shadow` reports on.
+            reason = "shadow mode: would have run (nothing was executed)"
+            self._audit(person, action, decision.risk.value, "shadow", reason, args)
+            return ActionResult(True, action, person.id if person else None,
+                                decision.risk.value, reason,
+                                {"shadow": True, "would_execute": action})
 
         try:
             data = self._dispatch(action, args, person)
