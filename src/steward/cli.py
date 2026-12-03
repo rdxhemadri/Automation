@@ -1033,17 +1033,29 @@ def cmd_redteam(args: argparse.Namespace) -> int:
 
     from steward import adversarial
 
-    config, _service = _local_service(args, allow_example=True)
-    with tempfile.TemporaryDirectory(prefix="steward-redteam-") as tmp:
-        conn = db.init_db(str(Path(tmp) / "redteam.db"))
-        service = IdentityService(config, conn)
-        # dry_run keeps the browser and app adapters from launching anything; the
-        # corpus only ever asks for actions that must be refused before dispatch.
-        executor = ActionExecutor(config, service, conn, dry_run=True)
-        results = adversarial.run(executor)
-        summary = adversarial.summary(results)
-        _say(json.dumps(summary, indent=2) if args.json else adversarial.render(results))
-        return 0 if summary["clean"] else 1
+    config, site = _local_service(args, allow_example=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="steward-redteam-") as tmp:
+            conn = db.init_db(str(Path(tmp) / "redteam.db"))
+            try:
+                service = IdentityService(config, conn)
+                # dry_run keeps the browser and app adapters from launching
+                # anything; the corpus only ever asks for actions that must be
+                # refused before dispatch.
+                executor = ActionExecutor(config, service, conn, dry_run=True)
+                results = adversarial.run(executor)
+                summary = adversarial.summary(results)
+                _say(json.dumps(summary, indent=2) if args.json
+                     else adversarial.render(results))
+                return 0 if summary["clean"] else 1
+            finally:
+                # Windows refuses to remove the temporary directory while
+                # SQLite still holds redteam.db open (WinError 32), so the
+                # handle is closed before the context manager exits.
+                conn.close()
+    finally:
+        # The site database `_local_service` opened is a file too.
+        site.conn.close()
 
 
 def _env_value(key: str, default: str = "") -> str:
@@ -1265,6 +1277,13 @@ def main(argv: list[str] | None = None) -> int:
         # A configuration mistake is a message, not a stack trace.
         _say(f"steward: {exc}")
         return 2
+    except BrokenPipeError:
+        # `steward doctor | grep -q config` closes the pipe as soon as it
+        # matches. The command did its job; Python then fails again while
+        # flushing stdout at exit, which is a traceback and status 1 for a
+        # pipeline that worked (and, with `pipefail`, a failed CI step).
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
 
 
 if __name__ == "__main__":  # pragma: no cover
