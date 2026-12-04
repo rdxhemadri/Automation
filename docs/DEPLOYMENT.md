@@ -187,12 +187,18 @@ this daemon.
 
 ```bash
 git clone https://github.com/rdxhemadri/Automation.git ~/steward && cd ~/steward
+cp .env.example .env                              # put one model key in it
 mkdir -p var
 export STEWARD_UID=$(id -u) STEWARD_GID=$(id -g)   # so var/ is yours, not root's
-docker compose run --rm -it steward steward init  # builds locally on first use
-docker compose up -d --build
+docker compose up -d --build                      # builds + sets itself up
 docker compose ps                                 # wait for (healthy)
 ```
+
+On first start the entrypoint runs `steward init --yes`: it writes
+`var/steward.yaml`, the token, one Hermes profile per person and the shipped
+skills and memory. `docker compose run --rm -it steward steward init` is still
+there when you want to answer the questions yourself — it only writes what is
+missing.
 
 **No registry login is needed.** The compose file builds `steward:local` from the
 checkout by default, so a fresh clone works for someone who has never

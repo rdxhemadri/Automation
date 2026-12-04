@@ -116,8 +116,9 @@ The full maths, signal weights and privacy notes are in [docs/IDENTITY.md](docs/
 ## Install (30 minutes, once)
 
 Two ways in. **With Docker** the whole control plane is one container and one
-folder — clone, `steward init` inside it, `docker compose up -d`. The image is
-built from the checkout by default, so it needs no registry account:
+volume: pull the image, run it with a model key, and it configures itself on the
+first start. From a clone, `docker compose up -d` does the same and builds the
+image from the checkout, so it needs no registry account:
 [SETUP-DOCKER.md](docs/SETUP-DOCKER.md). It works the same on Docker Desktop for
 Windows and macOS, on Linux and inside WSL2. The catch is the same one the design
 already names: a container has no desktop session, so opening *your* signed-in
@@ -284,10 +285,11 @@ On real hardware, in the cloud, free ([details](docs/LAB.md)):
 * **Soak** (`soak.yml`): 25 minutes of steady load — 192,101 requests, 0 failed,
   worst p95 264 ms, 117–166 req/s throughout, RSS 72.8 → 70.3 MB, descriptors
   flat at 15 — while the database grew 4.6 → 21.3 MB.
-* **Container** (`docker.yml`): the 173 MiB published image is built, then used the way
-  [SETUP-DOCKER.md](docs/SETUP-DOCKER.md) says to use it — `steward init` inside
-  the container, the daemon healthy on the published port, `401` without the
-  token, files in the volume owned by the calling user.
+* **Container** (`docker.yml`): the published image is built, then used the way
+  [SETUP-DOCKER.md](docs/SETUP-DOCKER.md) says to use it — the one-command first
+  start with only a model key (config, token, profiles, skills and memory all
+  written by the container), the daemon healthy on the published port, `401`
+  without the token, files in the volume owned by the calling user.
 
 **Still needs the customer's own site:** a physical microphone in a real room, a
 Zigbee/Z-Wave stick and its devices, browser profiles that are signed in, and a

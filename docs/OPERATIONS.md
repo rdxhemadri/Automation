@@ -93,11 +93,14 @@ launchctl list | grep steward
 ### Docker — the daemon in a container (all platforms)
 
 ```bash
-docker compose run --rm -it steward steward init   # once: config, token, profiles
-docker compose up -d                              # restart: unless-stopped
+docker compose up -d                              # first start writes config, token, profiles
 docker compose exec steward steward doctor
 docker compose logs -f --tail 100 steward
 ```
+
+`docker compose run --rm -it steward steward init` is the interactive version
+of that first start, for changing the model or the hub by hand. Every command
+below is unchanged: the volume is the installation.
 
 Docker Desktop for Windows and macOS, plain Docker on Linux and Docker Desktop
 inside WSL2 all use the same three commands; the image is the same one the
