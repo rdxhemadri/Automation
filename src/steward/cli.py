@@ -17,6 +17,7 @@ import shutil
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -126,6 +127,30 @@ def _update_env(path: Path, updates: dict[str, str]) -> None:
     path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
 
+def _inside_container() -> bool:
+    return Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
+
+
+def _container_endpoint(url: str) -> str:
+    """Point a loopback model endpoint at the host when we run in a container.
+
+    ``127.0.0.1:11434`` inside a container is that container, so the default
+    that works on a laptop would make a container install talk to itself. The
+    host is ``host.docker.internal`` (Docker Desktop, and Linux with the
+    ``--add-host host.docker.internal:host-gateway`` the installer and compose
+    add). An endpoint that is already a hostname is returned unchanged.
+    """
+    value = (url or "").strip()
+    if not value or not _inside_container():
+        return value
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
+        return value
+    host = "host.docker.internal"
+    netloc = f"{host}:{parsed.port}" if parsed.port else host
+    return urllib.parse.urlunsplit(parsed._replace(netloc=netloc))
+
+
 def _example_config() -> str:
     candidate = _bundled_example()
     if candidate.exists():
@@ -225,17 +250,34 @@ def cmd_init(args: argparse.Namespace) -> int:
     spec = PROVIDERS[provider]
     model = model or spec["model"]
     if spec["local"]:
-        base_url = base_url or spec["base_url"]
+        base_url = _container_endpoint(base_url or spec["base_url"])
         if not model:
             model = _ask("  model name exactly as the server reports it", "qwen3:8b") or "qwen3:8b"
         _say(f"  endpoint: {base_url}")
         _say(f"  before the first chat: {spec['hint']}")
     else:
-        # Cloud providers never need an endpoint, and a leftover local one would
-        # silently send their requests to 127.0.0.1.
-        base_url = args.base_url or ""
+        # A cloud provider needs no endpoint, and a leftover local default would
+        # silently send its requests to 127.0.0.1. A base URL the caller named
+        # is a different thing, and is kept: an OpenAI-compatible gateway or
+        # proxy is how many of these keys are served, and dropping it sends the
+        # requests to the vendor instead of the endpoint that holds the model.
+        base_url = _container_endpoint(base_url) if base_url else ""
+        if base_url:
+            _say(f"  endpoint: {base_url}")
     if spec["env"]:
-        existing = env.get(spec["env"]) or read_env_file(Path.home() / ".hermes" / ".env").get(spec["env"], "")
+        home_env = Path(os.environ.get("HERMES_HOME") or (Path.home() / ".hermes")) / ".env"
+        existing = env.get(spec["env"]) or read_env_file(home_env).get(spec["env"], "")
+        if not existing:
+            # A container is handed the key in its environment; the `.env` in
+            # the volume is written on this first start and does not have it.
+            # Copy it in, so every profile's own `.env` carries the key and the
+            # agent keeps working when the container is recreated without `-e`.
+            from_environment = os.environ.get(spec["env"], "").strip()
+            if from_environment:
+                existing = from_environment
+                updates[spec["env"]] = from_environment
+                env[spec["env"]] = from_environment
+                _say(f"  {spec['env']}: read from the environment, copied to .env and every profile")
         if interactive and not existing:
             _say(f"  {spec['hint']}")
             api_key = _ask(f"  {spec['env']} (blank = add it later to ~/.hermes/.env)", secret=True)
@@ -261,6 +303,12 @@ def cmd_init(args: argparse.Namespace) -> int:
         ha_url = _ask("  URL", "http://homeassistant.local:8123")
         if ha_url:
             ha_token = _ask("  long-lived access token", secret=True)
+    if ha_url and not ha_token and ha_url.rstrip("/") == "http://homeassistant.local:8123":
+        # That is the shipped example file's placeholder, not a hub this
+        # install has. Left in `.env`, every home tool call would wait for it
+        # to time out, which reads as "Steward is broken".
+        ha_url = ""
+        updates["HA_URL"] = ""
     if ha_url:
         updates["HA_URL"] = ha_url
         env["HA_URL"] = ha_url
@@ -585,8 +633,16 @@ def cmd_llm(args: argparse.Namespace) -> int:
     if not model:
         _say(f"{args.provider} needs an explicit --model (the name your server reports).")
         return 2
-    base_url = args.base_url or spec["base_url"]
     env = _read_env(ENV_PATH)
+    # Keep an endpoint this install already uses when the provider does not
+    # change: a gateway is configured once. Switching provider drops it, because
+    # a local endpoint would send cloud requests to 127.0.0.1.
+    same_provider = env.get("STEWARD_LLM_PROVIDER", "") == args.provider
+    base_url = _container_endpoint(
+        args.base_url
+        or spec["base_url"]
+        or (env.get("STEWARD_LLM_BASE_URL", "") if same_provider else "")
+    )
     updates = {
         "STEWARD_LLM_PROVIDER": args.provider,
         "STEWARD_LLM_MODEL": model,

@@ -53,6 +53,9 @@ services:
       # none of them: run Ollama on the host and set STEWARD_LLM_BASE_URL.
       STEWARD_LLM_PROVIDER: ${STEWARD_LLM_PROVIDER:-}
       STEWARD_LLM_MODEL: ${STEWARD_LLM_MODEL:-}
+      # Only when the key is served by an OpenAI-compatible gateway; blank
+      # means the provider's own endpoint. `steward init` rewrites a loopback
+      # endpoint to host.docker.internal when the model runs on the host.
       STEWARD_LLM_BASE_URL: ${STEWARD_LLM_BASE_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -112,6 +115,10 @@ services:
     init: true
     command: ["gateway", "run"]
     network_mode: "service:steward"
+    extra_hosts:
+      # A local model on the host is reached as host.docker.internal; without
+      # this the name only resolves on Docker Desktop, not on Linux.
+      - "host.docker.internal:host-gateway"
     environment:
       HERMES_HOME: /data/hermes
       HERMES_UID: ${STEWARD_UID:-10001}

@@ -155,8 +155,10 @@ curl -fsS http://127.0.0.1:8790/healthz     # {"ok":true}
 docker exec steward steward doctor         # PASS/FAIL for each link
 ```
 
-No key? Use a local model instead of the cloud one — same command, no variable:
-`ollama pull qwen3:8b` on the host first. Add a hub by prefixing the line with
+A key served by a gateway, proxy or self-hosted endpoint needs that endpoint on
+the same line — `STEWARD_LLM_BASE_URL=https://your-gateway/v1` — or the requests
+will go to the vendor. No key? Use a local model instead of the cloud one — same
+command, no variable: `ollama pull qwen3:8b` on the host first. Add a hub by prefixing the line with
 `STEWARD_HA_URL=http://host.docker.internal:8123 STEWARD_HA_TOKEN=…`; the hub is
 optional, everything else works without it. `--no-hermes` (or
 `STEWARD_HERMES=0`) starts the control plane alone. The UI is

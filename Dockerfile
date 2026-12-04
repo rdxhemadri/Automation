@@ -25,7 +25,7 @@ RUN pip wheel --wheel-dir /wheels .
 # -------------------------------------------------------------- runtime ----
 FROM python:${PYTHON_VERSION}-slim AS runtime
 
-ARG STEWARD_VERSION=0.5.1
+ARG STEWARD_VERSION=0.5.2
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 

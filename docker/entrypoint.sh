@@ -34,10 +34,26 @@ fi
 # the volume is the installation, exactly like the non-container path.
 env_file="$(dirname "${config:-/data/steward.yaml}")/.env"
 if [ -f "$env_file" ]; then
-    set -a
-    # shellcheck disable=SC1090
-    . "$env_file"
-    set +a
+    # Parse, do not `source`: `.env` is a user-editable data file, and one
+    # stray line (a template marker, an unquoted value) must not stop the
+    # container from starting on the next boot.
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            ''|'#'*) continue ;;
+            *=*) ;;
+            *) continue ;;
+        esac
+        key=${line%%=*}
+        case "$key" in
+            *[!A-Za-z0-9_]*) continue ;;
+        esac
+        value=${line#*=}
+        case "$value" in
+            \"*\") value=${value#\"}; value=${value%\"} ;;
+            \'*\') value=${value#\'}; value=${value%\'} ;;
+        esac
+        export "$key=$value"
+    done < "$env_file"
 fi
 
 # `docker run ghcr.io/.../steward --help` is friendlier than an exec error.

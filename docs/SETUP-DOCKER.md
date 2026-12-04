@@ -33,6 +33,21 @@ curl -fsSL https://raw.githubusercontent.com/rdxhemadri/Automation/main/scripts/
   | OPENAI_API_KEY=sk-… bash
 ```
 
+A model is **a key and, for anything that is not the vendor's own endpoint, a
+URL**. If your key is served by an OpenAI-compatible gateway, proxy or a
+self-hosted endpoint, pass that endpoint on the same line — the install writes
+it into every profile, and without it the requests go to the vendor:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rdxhemadri/Automation/main/scripts/install_container.sh \
+  | OPENAI_API_KEY=sk-… STEWARD_LLM_BASE_URL=https://your-gateway.example/v1 bash
+```
+
+`STEWARD_LLM_BASE_URL` (or `--base-url` if you run the script from a checkout)
+is also what names a local server that is not on the default port; a plain
+`OLLAMA_HOST` on the host is picked up too. `OPENAI_BASE_URL` works as well,
+for tools that already set it.
+
 **Command 1 is the install** (that line) and **command 2 is the conversation**:
 
 ```bash
@@ -58,10 +73,13 @@ wrong, so it is worth one paragraph:
 * The agent container **shares Steward's network namespace**
   (`network_mode: service:steward`), so `127.0.0.1:8790` inside the agent is
   Steward, and the profiles' own loopback URLs need no edit.
-* A model key in front of `bash` reaches the agent through its environment; a
-  local Ollama on the host is reached through `host.docker.internal` because the
-  install defaults `STEWARD_LLM_BASE_URL` to it — `127.0.0.1:11434` inside a
-  container would be the container itself.
+* A model key in front of `bash` reaches the agent through its environment, and
+  `steward init` also copies the provider's key into `.env` and every profile,
+  so the agent keeps it if the container is recreated without `-e`. The
+  endpoint travels the same way: `STEWARD_LLM_BASE_URL` is forwarded to every
+  profile, and a loopback endpoint (`127.0.0.1:11434` is the container itself)
+  is rewritten to `host.docker.internal`, which both containers resolve because
+  the install adds `host.docker.internal:host-gateway` to each of them.
 * With **no chat token** the agent runs but has nowhere to talk. Put
   `TELEGRAM_BOT_TOKEN=…` (or `DISCORD_BOT_TOKEN`, `SLACK_BOT_TOKEN`) in front of
   `bash`, or use the terminal: `docker exec -it steward-hermes … hermes chat`.
@@ -78,6 +96,8 @@ The one substitution is the model, and the local option needs no key at all:
 | Gemini | `GEMINI_API_KEY=…` |
 | OpenRouter | `OPENROUTER_API_KEY=sk-or-…` |
 | a local model (Ollama on the host) | nothing: `ollama pull qwen3:8b` first, and the defaults find it |
+| a key served by a gateway or proxy | `OPENAI_API_KEY=… STEWARD_LLM_BASE_URL=https://your-gateway/v1` |
+| a local server on another host or port | `STEWARD_LLM_BASE_URL=http://192.168.1.20:11434/v1` (or `OLLAMA_HOST=…`) |
 | a named provider or model | `STEWARD_LLM_PROVIDER=openrouter STEWARD_LLM_MODEL=anthropic/claude-sonnet-4.5` |
 | Home Assistant | `STEWARD_HA_URL=http://host.docker.internal:8123 STEWARD_HA_TOKEN=…` |
 | a chat platform for the agent | `TELEGRAM_BOT_TOKEN=…` (or `DISCORD_BOT_TOKEN`, `SLACK_BOT_TOKEN`) |
@@ -90,13 +110,17 @@ Put those in front of `bash` on the same line, together with the model key.
 curl -fsS http://127.0.0.1:8790/healthz          # {"ok":true}
 docker exec steward steward doctor               # PASS/FAIL per link
 docker exec steward ls /data/hermes/profiles     # arjun priya guest
-docker exec steward ls /data/hermes/skills       # house media identity
+docker exec steward ls /data/hermes/skills       # house devices who-is-here personal-accounts
+docker exec steward cat /data/hermes/config.yaml # model: provider, default, base_url
 docker logs --tail 20 steward-hermes
 ```
 
-`steward doctor` must print `[PASS] mcp wired  3 servers over http`; the
-`model endpoint` line is the only one that is allowed to fail at this point
-(it needs Ollama running, or a key for a local endpoint).
+The script already checked all of this and printed a `PASS` line for each: the
+profile count and model, the daemon token in every profile's `.env`, and a real
+`initialize` request to `/mcp/identity/` with that token. After it, `steward
+doctor` must print `[PASS] mcp wired  3 servers over http`; the `model endpoint`
+line is the only one that may fail, and only while the local server or gateway is
+down.
 
 Two containers are now up: `steward` (identity daemon, MCP servers, CLI) and
 `steward-hermes` (the agent harness). They share one volume, and that volume is
@@ -281,9 +305,11 @@ docker exec -it steward-hermes /opt/hermes/.venv/bin/hermes chat
 That container has no desktop either, so pair it with a gateway (Telegram,
 Discord, Slack) by putting one bot token in a repo-root `.env`;
 `docker compose up -d` passes it through. The daemon token is in
-`var/hermes/.env`, written by `steward init`, and the model key is passed
-through from the environment. A local model on the host is reached through
-`OLLAMA_HOST`.
+`var/hermes/.env`, written by `steward init`, and the model key is copied into
+every profile's `.env` as well as passed through from the environment, so
+recreating the container without `-e` does not remove it. A local model on the
+host is reached through `host.docker.internal` (the installers add the host
+entry); `OLLAMA_HOST` covers a server on another port or machine.
 
 These profiles use the HTTP MCP endpoint (`STEWARD_MCP_TRANSPORT=http`), not a
 stdio command, because the Hermes image has no Steward package. `steward doctor`
@@ -362,6 +388,9 @@ upgrade, `steward apply` replaces the old "re-run init and hope" step: it diffs
 | `permission denied` on `var/` (Linux) | volume owned by root | `STEWARD_UID=$(id -u) STEWARD_GID=$(id -g) docker compose up -d --force-recreate` |
 | `Connection refused` to Home Assistant | `localhost` inside a container is the container | use `host.docker.internal` or the HA service name |
 | Hermes says "cannot reach Steward" | Hermes on the host, container on another port | `STEWARD_URL` in the profile `.env` must match the published port |
+| the model answers from the vendor, not your gateway | a key with no endpoint: `steward init` had no `STEWARD_LLM_BASE_URL` to write | `docker exec steward steward llm --provider openai --base-url https://your-gateway/v1` (or re-run `init` with `STEWARD_LLM_BASE_URL`) |
+| `model endpoint` FAIL, chat cannot answer | local model not running, or a loopback URL reached the wrong container | `ollama serve` on the host; the profile must say `host.docker.internal`, not `127.0.0.1`, in `var/hermes/config.yaml` |
+| `No API key found` inside `steward-hermes` | the container was recreated without the key, and the profile `.env` has none | `docker exec steward steward init --yes` with the key in the environment copies it into every profile |
 | empty `var/hermes/profiles` | `init --yes` with no people? | add `people:` to `var/steward.yaml`, re-run `init` |
 
 Docker Desktop on Windows: file sharing for the drive holding `var/` must be

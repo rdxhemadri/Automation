@@ -144,6 +144,77 @@ def test_init_yes_accepts_the_container_ha_names(tmp_path, monkeypatch):
     assert "HA_TOKEN=token-not-real" in env
 
 
+def test_init_yes_keeps_a_named_base_url_for_a_cloud_key(tmp_path, monkeypatch):
+    """A key served by a gateway needs its URL, or the request goes elsewhere."""
+    import yaml
+
+    _isolate(tmp_path, monkeypatch)
+    _no_keys(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-a-real-key")
+    monkeypatch.setenv("STEWARD_LLM_BASE_URL", "https://gateway.example/v1")
+
+    assert main(["init", "--yes"]) == 0
+
+    env = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "STEWARD_LLM_BASE_URL=https://gateway.example/v1" in env
+    for profile in (tmp_path / "hermes" / "profiles" / "arjun" / "config.yaml",
+                    tmp_path / "hermes" / "config.yaml"):
+        model = yaml.safe_load(profile.read_text(encoding="utf-8"))["model"]
+        assert model["base_url"] == "https://gateway.example/v1"
+
+
+def test_init_yes_keeps_no_endpoint_for_a_plain_cloud_key(tmp_path, monkeypatch):
+    """The vendor's own endpoint is the absence of a base_url, not Ollama's."""
+    import yaml
+
+    _isolate(tmp_path, monkeypatch)
+    _no_keys(monkeypatch)
+    monkeypatch.delenv("STEWARD_LLM_BASE_URL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-a-real-key")
+
+    assert main(["init", "--yes"]) == 0
+
+    model = yaml.safe_load((tmp_path / "hermes" / "config.yaml").read_text(encoding="utf-8"))["model"]
+    assert "base_url" not in model
+
+
+def test_init_yes_copies_the_model_key_into_every_profile(tmp_path, monkeypatch):
+    """A profile is its own HERMES_HOME: the container env is not enough."""
+    _isolate(tmp_path, monkeypatch)
+    _no_keys(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-a-real-key")
+
+    assert main(["init", "--yes"]) == 0
+
+    for home in (tmp_path / "hermes" / "profiles" / "arjun", tmp_path / "hermes"):
+        assert "OPENAI_API_KEY=sk-test-not-a-real-key" in (home / ".env").read_text(encoding="utf-8")
+
+
+def test_init_yes_drops_the_example_hub_placeholder(tmp_path, monkeypatch):
+    """The example's HA_URL, with no token, is a host that never answers."""
+    _isolate(tmp_path, monkeypatch)
+    _no_keys(monkeypatch)
+    for key in ("STEWARD_HA_URL", "STEWARD_HA_TOKEN", "HA_URL", "HA_TOKEN"):
+        monkeypatch.delenv(key, raising=False)
+
+    assert main(["init", "--yes"]) == 0
+
+    env = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "homeassistant.local" not in env
+    assert "HA_URL=\n" in env
+
+
+def test_a_loopback_endpoint_becomes_the_host_in_a_container(monkeypatch):
+    """127.0.0.1 in a container is the container, not the model server."""
+    from steward import cli
+
+    monkeypatch.setattr(cli, "_inside_container", lambda: True)
+    assert cli._container_endpoint("http://127.0.0.1:11434/v1") == "http://host.docker.internal:11434/v1"
+    assert cli._container_endpoint("https://gateway.example/v1") == "https://gateway.example/v1"
+    monkeypatch.setattr(cli, "_inside_container", lambda: False)
+    assert cli._container_endpoint("http://127.0.0.1:11434/v1") == "http://127.0.0.1:11434/v1"
+
+
 def test_init_yes_defaults_to_ollama_with_no_keys(tmp_path, monkeypatch):
     """No key is a supported path: the local model needs no account."""
     _isolate(tmp_path, monkeypatch)

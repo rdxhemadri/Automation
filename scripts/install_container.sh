@@ -42,10 +42,26 @@ ha_token="${STEWARD_HA_TOKEN:-${HA_TOKEN:-}}"
 provider="${STEWARD_LLM_PROVIDER:-}"
 model="${STEWARD_LLM_MODEL:-}"
 ollama="${OLLAMA_HOST:-http://host.docker.internal:11434}"
-# A local model lives on the host, not in either container: `127.0.0.1:11434`
-# inside the agent is the agent itself. Default the endpoint to the host, which
-# is what makes the no-key path work out of the box; a cloud key ignores it.
-base_url="${STEWARD_LLM_BASE_URL:-$ollama/v1}"
+# Every key either half can use. The agent reads the same names, so the list is
+# built once and passed to both containers.
+model_keys=(OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY
+            OPENROUTER_API_KEY NOUS_API_KEY DEEPSEEK_API_KEY GROQ_API_KEY
+            MISTRAL_API_KEY XAI_API_KEY LM_API_KEY)
+has_key=0
+for key in "${model_keys[@]}"; do
+    if [ -n "${!key:-}" ]; then
+        has_key=1
+    fi
+done
+# A model takes two things: a key and, for anything that is not the vendor's
+# own endpoint, a URL. Pass the URL through instead of pinning it to a local
+# server: a key in front of bash used to arrive with no endpoint at all, so a
+# gateway install could never work. `steward init` supplies the local default
+# when neither is given.
+base_url="${STEWARD_LLM_BASE_URL:-${OPENAI_BASE_URL:-}}"
+if [ -z "$base_url" ] && [ -n "${OLLAMA_HOST:-}" ]; then
+    base_url="${OLLAMA_HOST%/}/v1"
+fi
 chat_token="${TELEGRAM_BOT_TOKEN:-${DISCORD_BOT_TOKEN:-${SLACK_BOT_TOKEN:-}}}"
 
 usage() {
@@ -55,16 +71,17 @@ usage: install_container.sh [options]
   --ha-url URL   --ha-token TOKEN   Home Assistant URL and long-lived token
   --provider KEY                    ollama | openai | anthropic | gemini | ...
   --model NAME                      the model, spelled as the provider does
-  --base-url URL                    OpenAI-compatible endpoint (local model)
+  --base-url URL                    OpenAI-compatible endpoint, e.g. a gateway
   --port N                          host port for the API (default 8790)
   --no-hermes                       start the control plane only
   -h, --help
 
 Reads these from the environment too: OPENAI_API_KEY, ANTHROPIC_API_KEY,
 GEMINI_API_KEY, OPENROUTER_API_KEY, NOUS_API_KEY (the one you have),
-STEWARD_IMAGE, STEWARD_HERMES_IMAGE, STEWARD_VOLUME, STEWARD_NETWORK,
-STEWARD_PORT, STEWARD_HERMES=0, TELEGRAM_BOT_TOKEN, DISCORD_BOT_TOKEN,
-SLACK_BOT_TOKEN, OLLAMA_HOST.
+STEWARD_LLM_BASE_URL (or OPENAI_BASE_URL) when that key is served by a
+gateway rather than by the vendor, STEWARD_IMAGE, STEWARD_HERMES_IMAGE,
+STEWARD_VOLUME, STEWARD_NETWORK, STEWARD_PORT, STEWARD_HERMES=0,
+TELEGRAM_BOT_TOKEN, DISCORD_BOT_TOKEN, SLACK_BOT_TOKEN, OLLAMA_HOST.
 TEXT
 }
 
@@ -143,14 +160,24 @@ add_env HA_URL "$ha_url"
 add_env HA_TOKEN "$ha_token"
 add_env STEWARD_HA_URL "$ha_url"
 add_env STEWARD_HA_TOKEN "$ha_token"
-for key in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY \
-           OPENROUTER_API_KEY NOUS_API_KEY DEEPSEEK_API_KEY GROQ_API_KEY \
-           MISTRAL_API_KEY XAI_API_KEY LM_API_KEY; do
+for key in "${model_keys[@]}"; do
     add_env "$key" "${!key:-}"
 done
 
+if [ "$has_key" = "0" ] && [ -z "$base_url" ] && [ -z "$provider" ]; then
+    echo "  no model key: the local default is $ollama/v1"
+    echo "    (run `ollama pull qwen3:8b` on the host, or pass a key)"
+fi
+
 docker volume create "$volume" >/dev/null
 docker network create "$network" >/dev/null 2>&1 || true
+
+if docker container inspect "$hermes_name" >/dev/null 2>&1; then
+    # The agent shares Steward's network namespace, so Docker will not let
+    # Steward go while the agent still holds it. Remove the agent first.
+    echo "  removing the existing $hermes_name (it shares $name's network)"
+    docker rm -f "$hermes_name" >/dev/null
+fi
 
 if docker container inspect "$name" >/dev/null 2>&1; then
     echo "  replacing the existing container $name (the volume $volume is kept)"
@@ -159,6 +186,7 @@ fi
 
 docker run -d --name "$name" --restart unless-stopped --init \
     --network "$network" -p "127.0.0.1:$port:8790" \
+    --add-host host.docker.internal:host-gateway \
     -v "$volume:/data" ${envs[@]+"${envs[@]}"} "$image" >/dev/null
 
 echo "  waiting for $name (the first start writes config, profiles and skills)"
@@ -187,9 +215,13 @@ esac
 # had 0 tools, because nothing ever asked the endpoint a question. It runs inside
 # the Steward container, so the token is read from /data/.env and never printed.
 if ! docker exec -i "$name" python - <<'PY'
+import glob
 import json
+import os
 import urllib.error
 import urllib.request
+
+import yaml
 
 token = ""
 try:
@@ -200,6 +232,48 @@ try:
 except OSError:
     pass
 
+
+def load(path):
+    with open(path, encoding="utf-8") as handle:
+        return yaml.safe_load(handle) or {}
+
+
+# 1. `steward init` finished. A healthy daemon with no profiles is the failure
+#    that used to look like a success: the agent then has nothing to run.
+default = "/data/hermes/config.yaml"
+try:
+    config = load(default)
+except OSError as exc:
+    raise SystemExit(f"  FAIL  {default}: {exc}")
+model = config.get("model") or {}
+if not model.get("default"):
+    raise SystemExit(f"  FAIL  {default} has no model - `steward init` did not finish")
+servers = config.get("mcp_servers") or {}
+if len(servers) != 3:
+    raise SystemExit(f"  FAIL  {default} lists {len(servers)} MCP servers, not 3")
+
+profiles = sorted(glob.glob("/data/hermes/profiles/*/config.yaml"))
+if not profiles:
+    raise SystemExit("  FAIL  no Hermes profile under /data/hermes/profiles")
+for path in profiles:
+    if not (load(path).get("model") or {}).get("default"):
+        raise SystemExit(f"  FAIL  {path} has no model")
+    env_path = os.path.join(os.path.dirname(path), ".env")
+    try:
+        with open(env_path, encoding="utf-8") as handle:
+            profile_env = handle.read()
+    except OSError:
+        profile_env = ""
+    if token and f"STEWARD_TOKEN={token}" not in profile_env:
+        raise SystemExit(f"  FAIL  {env_path} does not carry the daemon token")
+print(
+    f"  PASS  {len(profiles)} Hermes profile(s), model {model.get('default')},"
+    " 3 MCP servers"
+)
+
+# 2. The agent's half of the wiring: the same three servers over HTTP, with the
+#    token the profiles carry. Nothing used to ask the endpoint a question, so
+#    "installed" passed while the agent had 0 tools.
 url = "http://127.0.0.1:8790/mcp/identity/"
 body = json.dumps({
     "jsonrpc": "2.0",
@@ -259,10 +333,7 @@ if [ "$with_hermes" != "0" ]; then
         # container's environment: `steward init` detects the provider from it
         # but is not asked (and has no reason) to copy a process-only key into
         # a profile's `.env`.
-        for key in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY \
-                   OPENROUTER_API_KEY NOUS_API_KEY DEEPSEEK_API_KEY GROQ_API_KEY \
-                   MISTRAL_API_KEY XAI_API_KEY LM_API_KEY \
-                   TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN; do
+        for key in "${model_keys[@]}" TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN; do
             if [ -n "${!key:-}" ]; then
                 henvs+=(-e "$key=${!key}")
             fi
@@ -272,6 +343,7 @@ if [ "$with_hermes" != "0" ]; then
         fi
         docker run -d --name "$hermes_name" --restart unless-stopped --init \
             --network "container:$name" -v "$volume:/data" \
+            --add-host host.docker.internal:host-gateway \
             ${henvs[@]+"${henvs[@]}"} "$hermes_image" >/dev/null
         sleep 5
         hstatus=$(docker inspect -f '{{.State.Status}}' "$hermes_name" 2>/dev/null || echo missing)

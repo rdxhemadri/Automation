@@ -5,5 +5,5 @@ identity, policy and configuration uses the standard library only, so the
 core can be tested and embedded without the optional ML or web dependencies.
 """
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 __all__ = ["__version__"]

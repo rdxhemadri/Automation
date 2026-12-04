@@ -4,6 +4,51 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [0.5.2] — 2026-12-04
+
+The one command installed both halves, but a key with its own endpoint still
+could not work: `steward init` threw the endpoint away for any cloud provider,
+so an OpenAI-compatible gateway was ignored and the requests went to the vendor.
+The install now carries the endpoint end to end.
+
+### Fixed
+
+* **A named base URL was discarded for a cloud provider.** `STEWARD_LLM_BASE_URL`
+  (or `--base-url`) was only honoured for local models; with `OPENAI_API_KEY`
+  set, `steward init` cleared it and wrote a model block with no `base_url`, so
+  a key served by a gateway, proxy or self-hosted endpoint never reached the
+  model. An endpoint the caller names is now kept for every provider, and a
+  leftover *local default* is still dropped, so a cloud key cannot inherit
+  `127.0.0.1`. `steward llm --provider …` keeps the configured endpoint too when
+  the provider does not change.
+* **The installer's model endpoint is no longer local-only.** It passed no
+  endpoint at all, or the Ollama default, regardless of the key. It now forwards
+  `STEWARD_LLM_BASE_URL` (and `OPENAI_BASE_URL`), and only falls back to
+  `OLLAMA_HOST` when that is what is configured.
+* **The local default pointed inside the container.** With no endpoint named and
+  a local provider, `steward init` wrote `http://127.0.0.1:11434/v1`; inside a
+  container that is the container. A loopback endpoint is now rewritten to
+  `host.docker.internal` when init runs in a container, and both compose and the
+  one-command script pass `--add-host host.docker.internal:host-gateway` so the
+  name resolves on Linux as well as on Docker Desktop.
+* **The agent's model key lived only in the container environment.** A profile's
+  own `.env` (a separate `HERMES_HOME`) had the daemon token but not the LLM
+  key, so an agent recreated without `-e` had no model key. `steward init` now
+  copies the provider's key from the environment into `.env` and every profile.
+* **The example hub URL followed an install that has no hub.** `.env` is written
+  from the shipped example, which carries `HA_URL=http://homeassistant.local:8123`;
+  with no token, every home tool call waited for that host to time out. The
+  placeholder is cleared when no token is configured.
+* **Re-running the one-command install could fail on the agent container.** It
+  shares Steward's network namespace, so Docker will not remove Steward while
+  the agent holds it; the script now removes the agent first.
+* **`.env` was sourced as shell by the container entrypoint.** One malformed or
+  template line would stop the daemon from starting on the next boot, and a
+  value containing `$` was expanded. The file is now parsed as `KEY=VALUE`.
+* The one-command install verifies more than the daemon: it fails unless the
+  default profile has a model and three MCP servers, at least one person profile
+  exists, and each profile's `.env` carries the daemon token.
+
 ## [0.5.1] — 2026-12-04
 
 The one command installed both halves, but only one of them worked: the agent
