@@ -230,7 +230,15 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/steward
+          # Two names on purpose: `steward` was created while the repository
+          # was private, and GHCR fixes a package's visibility at creation, so
+          # it stays private until someone flips it in the UI. A package first
+          # pushed from a public repository inherits that visibility, which is
+          # what makes the documented `docker run` work with no login; this
+          # second name is the one the docs use once that is proven.
+          images: |
+            ghcr.io/${{ github.repository_owner }}/steward
+            ghcr.io/${{ github.repository_owner }}/steward-agent
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=tag
