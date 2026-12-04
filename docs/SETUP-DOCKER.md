@@ -34,7 +34,7 @@ docker volume create steward-data
 docker run -d --name steward --restart unless-stopped \
   -p 127.0.0.1:8790:8790 -v steward-data:/data \
   -e OPENAI_API_KEY=sk-… \
-  ghcr.io/rdxhemadri/steward:latest
+  ghcr.io/rdxhemadri/steward-agent:latest
 ```
 
 **Checkpoint** (a few seconds later):
@@ -65,7 +65,7 @@ docker run -d --name steward --restart unless-stopped \
   -e OPENAI_API_KEY=sk-… \
   -e STEWARD_HA_URL=http://host.docker.internal:8123 \
   -e STEWARD_HA_TOKEN=… \
-  ghcr.io/rdxhemadri/steward:latest
+  ghcr.io/rdxhemadri/steward-agent:latest
 ```
 
 The example config ships with the demo household (`arjun`, `priya`, `guest`) so
@@ -92,12 +92,11 @@ git clone https://github.com/rdxhemadri/Automation.git
 cd Automation
 ```
 
-To use the published image instead, once the package is public (the repository
-owner can flip it with `scripts/publish_public.sh`, and
-`scripts/check_registry.py` proves an anonymous pull works):
+To use the published image instead — it is public, so there is no `docker login`
+and `python scripts/check_registry.py` proves an anonymous pull works:
 
 ```bash
-STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker compose up -d --pull always
+STEWARD_IMAGE=ghcr.io/rdxhemadri/steward-agent:latest docker compose up -d --pull always
 ```
 
 Building explicitly is also fine, and is what the `docker` workflow does on every
@@ -300,7 +299,7 @@ upgrade, `steward apply` replaces the old "re-run init and hope" step: it diffs
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `pull access denied for ghcr.io/...` | you asked for the published image, and the package is still private | drop `STEWARD_IMAGE` (the default builds locally), or run `scripts/publish_public.sh` |
+| `pull access denied for ghcr.io/...` | an older private name (`.../steward`, not `.../steward-agent`) or a typo in `STEWARD_IMAGE` | pull `ghcr.io/rdxhemadri/steward-agent`, or drop `STEWARD_IMAGE` and let compose build locally |
 | `no configuration file provided` | run outside the repo | `cd` into the checkout, or pass `-f` |
 | `steward: no config found` on start | `init` was never run | step 3 |
 | container `unhealthy` | token missing → the daemon refuses to start | `docker compose logs steward`; put `STEWARD_TOKEN` in `var/.env` |

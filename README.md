@@ -147,7 +147,7 @@ docker volume create steward-data
 docker run -d --name steward --restart unless-stopped \
   -p 127.0.0.1:8790:8790 -v steward-data:/data \
   -e OPENAI_API_KEY=sk-… \
-  ghcr.io/rdxhemadri/steward:latest
+  ghcr.io/rdxhemadri/steward-agent:latest
 curl -fsS http://127.0.0.1:8790/healthz     # {"ok":true}
 docker exec steward steward doctor         # PASS/FAIL for each link
 ```
@@ -167,8 +167,9 @@ cp .env.example .env      # put one model key in it, or leave it for Ollama
 docker compose up -d
 ```
 
-`scripts/publish_public.sh` flips the GHCR package visibility and
-`scripts/check_registry.py` proves an anonymous pull works.
+The image is public and pulls without `docker login`;
+`python scripts/check_registry.py` proves it by asking the registry
+anonymously, the same way a client's Docker daemon does.
 
 The whole customer-facing configuration is one file (`steward.yaml`) plus one
 secret (`STEWARD_TOKEN`, generated for you). `steward init` writes the Hermes

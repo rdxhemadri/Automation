@@ -18,7 +18,7 @@ services:
     # Built from this checkout by default: `docker compose up -d` must work for
     # someone who has never authenticated to a registry. For the published
     # image, set STEWARD_IMAGE and ask for a pull explicitly:
-    #   STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker compose up -d --pull always
+    #   STEWARD_IMAGE=ghcr.io/rdxhemadri/steward-agent:latest docker compose up -d --pull always
     image: ${STEWARD_IMAGE:-steward:local}
     build:
       context: .

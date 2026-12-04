@@ -38,7 +38,7 @@ curl -s http://127.0.0.1:8790/healthz
 | `uv build` cannot find README | building from a partial checkout | build from the repo root |
 | `python -m venv` says `ensurepip is not available` | Debian/Ubuntu ships venv separately | `apt install python3-venv` (or use the python.org build) |
 | `steward: error: unrecognized arguments: --…` | this build is older than the guide you are reading | `steward --version`; `git pull` and reinstall, or match the docs to your version |
-| `unauthorized: authentication required` pulling `ghcr.io/...` | the GHCR package is still private | do not pull: `docker compose up -d` builds `steward:local` from the checkout. Use `STEWARD_IMAGE` only after `scripts/publish_public.sh` |
+| `unauthorized: authentication required` pulling `ghcr.io/...` | an older private package name, or a typo | pull `ghcr.io/rdxhemadri/steward-agent` (public), or `docker compose up -d`, which builds `steward:local` from the checkout |
 | container restarts in a loop, log says `STEWARD_TOKEN` | no `/data/.env` yet | `docker compose run --rm -it steward steward init` |
 | `docker compose` cannot find `var/` or the config | compose run outside the checkout | `cd` into the repo, or pass `-f /path/docker-compose.yml` |
 | files in `var/` owned by root | bind mount, no uid mapping (Linux/WSL2 only) | `STEWARD_UID=$(id -u) STEWARD_GID=$(id -g) docker compose up -d --force-recreate` |

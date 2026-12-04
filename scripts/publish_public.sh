@@ -13,7 +13,7 @@
 set -euo pipefail
 
 owner="${1:-rdxhemadri}"
-package="${2:-steward}"
+package="${2:-steward-agent}"
 
 if ! command -v gh >/dev/null 2>&1; then
   echo "gh is not installed: https://cli.github.com" >&2

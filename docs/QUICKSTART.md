@@ -147,7 +147,7 @@ docker compose exec steward steward doctor
 ```
 
 No registry login: the compose file builds the image from the checkout. Once the
-GHCR package is public, `STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker
+GHCR package is public, `STEWARD_IMAGE=ghcr.io/rdxhemadri/steward-agent:latest docker
 compose up -d --pull always` uses the published image instead.
 
 That writes `steward.yaml`, `.env` and the Hermes profiles **inside `var/`**, and

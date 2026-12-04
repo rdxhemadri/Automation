@@ -26,11 +26,11 @@ jobs:
         run: |
           set -euo pipefail
           # No docker/login-action, no GITHUB_TOKEN: this is the stranger's path.
-          docker pull ghcr.io/rdxhemadri/steward:latest
-          docker run --rm ghcr.io/rdxhemadri/steward:latest steward --version
+          docker pull ghcr.io/rdxhemadri/steward-agent:latest
+          docker run --rm ghcr.io/rdxhemadri/steward-agent:latest steward --version
 
       - name: The image still refuses an unlock
         run: |
           set -o pipefail
-          docker run --rm ghcr.io/rdxhemadri/steward:latest steward demo | tee demo.txt
+          docker run --rm ghcr.io/rdxhemadri/steward-agent:latest steward demo | tee demo.txt
           grep -q "refused" demo.txt

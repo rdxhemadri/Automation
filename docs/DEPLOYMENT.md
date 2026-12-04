@@ -203,11 +203,11 @@ missing.
 **No registry login is needed.** The compose file builds `steward:local` from the
 checkout by default, so a fresh clone works for someone who has never
 authenticated to GHCR. To use the published image instead (after it is public —
-`scripts/publish_public.sh` flips the package visibility, `scripts/check_registry.py`
+the package is public and needs no login, `scripts/check_registry.py`
 proves it):
 
 ```bash
-STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker compose up -d --pull always
+STEWARD_IMAGE=ghcr.io/rdxhemadri/steward-agent:latest docker compose up -d --pull always
 ```
 
 **Checkpoints:**
@@ -541,7 +541,7 @@ part, and never deletes a person's files behind your back.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `denied` pulling `ghcr.io/...` | package is private | use the default local build, or run `scripts/publish_public.sh` (needs `gh auth login`) |
+| `denied` pulling `ghcr.io/...` | a private package name (the old `steward` was created before the repository was public) | pull `ghcr.io/rdxhemadri/steward-agent`, or build locally with `docker compose up -d` |
 | Container `unhealthy`, logs say token missing | no `STEWARD_TOKEN` | `steward init` inside the container |
 | `permission denied` on `var/` | volume written as root | `STEWARD_UID=$(id -u) STEWARD_GID=$(id -g) docker compose up -d --force-recreate` |
 | `Connection refused` to HA from a container | `localhost` inside a container is the container | `host.docker.internal:8123` |

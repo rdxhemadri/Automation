@@ -167,7 +167,7 @@ ownership: a file created in the volume belongs to the calling uid
 compose:   `docker compose up -d --wait` healthy, then down
 ```
 
-On `main` and on tags the same job publishes `ghcr.io/rdxhemadri/steward`. The
+On `main` and on tags the same job publishes `ghcr.io/rdxhemadri/steward-agent`. The
 package inherits the repository's visibility, so pulling it needs
 `docker login ghcr.io` with a `read:packages` token.
 

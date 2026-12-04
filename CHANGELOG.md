@@ -32,6 +32,12 @@ it writes already knows the house, the tools and the rules.
 
 ### Fixed
 
+* **The image a client can actually pull.** GHCR fixes a package's visibility
+  when it is created, and `ghcr.io/rdxhemadri/steward` was created while the
+  repository was private, so it stayed private even after the repository was
+  made public. The image is now published as
+  `ghcr.io/rdxhemadri/steward-agent`, which was first pushed from a public
+  repository, and `scripts/check_registry.py` proves an anonymous pull works.
 * The `Platforms` workflow cancelled a queued macOS job when a manual run and a
   push overlapped: they are separate concurrency groups now.
 * A container with no config started with a daemon that could not chat; the
