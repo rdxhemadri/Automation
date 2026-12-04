@@ -172,6 +172,9 @@ def test_sync_all_installs_skills_and_seeds_context(config, tmp_path, monkeypatc
     home = tmp_path / "hermes"
     assert (home / "skills" / "identity" / "who-is-here" / "SKILL.md").exists()
     assert "Test House" in (home / "memories" / "MEMORY.md").read_text(encoding="utf-8")
+    # And the token reaches that profile too, or its MCP servers connect with
+    # an empty token and every tool call is refused.
+    assert "STEWARD_TOKEN=abc" in (home / ".env").read_text(encoding="utf-8")
 
 
 def test_sync_all_keeps_memory_the_agent_learned(config, tmp_path, monkeypatch):

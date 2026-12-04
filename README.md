@@ -111,15 +111,15 @@ The full maths, signal weights and privacy notes are in [docs/IDENTITY.md](docs/
 | A model | reasoning | local **or** cloud — [docs/SETUP-LLM.md](docs/SETUP-LLM.md) |
 | Home Assistant | devices | optional; demo and desktop tools work without it |
 | Chrome or Edge | account switching | one isolated profile per person |
-| Docker 24+ | the one-container install | optional; Docker Desktop, WSL2 or a Linux host |
+| Docker 24+ | the one-command install | optional; Docker Desktop, WSL2 or a Linux host |
 
 ## Install (30 minutes, once)
 
-Two ways in. **With Docker** the whole control plane is one container and one
-volume: pull the image, run it with a model key, and it configures itself on the
-first start. From a clone, `docker compose up -d` does the same and builds the
-image from the checkout, so it needs no registry account:
-[SETUP-DOCKER.md](docs/SETUP-DOCKER.md). It works the same on Docker Desktop for
+Two ways in. **With Docker** the whole install is one command and one volume:
+it pulls the image, starts the control plane and the Hermes agent, and the first
+start writes the config, the profiles, their skills and their memory. From a
+clone, `docker compose up -d` does the same and builds the image from the
+checkout, so it needs no registry account: [SETUP-DOCKER.md](docs/SETUP-DOCKER.md). It works the same on Docker Desktop for
 Windows and macOS, on Linux and inside WSL2. The catch is the same one the design
 already names: a container has no desktop session, so opening *your* signed-in
 Chrome still needs Hermes on the machine whose screen people use.
@@ -137,34 +137,32 @@ in order; do not skip step 1's "one clean chat" check.
 
 ### The Docker path: one command
 
-Pull the image, run it with a volume and a model key. There is no second step:
-on first start the container writes `steward.yaml`, the daemon token, one Hermes
-profile per person, and the shipped skills and memory context, then serves the
-API on loopback.
+That one line pulls the image, creates the volume and starts both containers:
+Steward (identity, MCP servers, CLI) and the Hermes agent. On first start
+Steward writes `steward.yaml`, the daemon token, one Hermes profile per person,
+the shipped skills and memory context, and the plugin; the Hermes container then
+starts on the same volume with all of it already in place.
 
 ```bash
-docker volume create steward-data
-docker run -d --name steward --restart unless-stopped \
-  -p 127.0.0.1:8790:8790 -v steward-data:/data \
-  -e OPENAI_API_KEY=sk-… \
-  ghcr.io/rdxhemadri/steward-agent:latest
+curl -fsSL https://raw.githubusercontent.com/rdxhemadri/Automation/main/scripts/install_container.sh \
+  | OPENAI_API_KEY=sk-… bash
 curl -fsS http://127.0.0.1:8790/healthz     # {"ok":true}
 docker exec steward steward doctor         # PASS/FAIL for each link
 ```
 
-No key? Use a local model instead of the cloud one — same command, one variable:
-`-e STEWARD_LLM_BASE_URL=http://host.docker.internal:11434/v1`. Add a hub with
-`-e STEWARD_HA_URL=http://host.docker.internal:8123 -e STEWARD_HA_TOKEN=…`; the
-hub is optional, everything else works without it. The UI is
+No key? Use a local model instead of the cloud one — same command, no variable:
+`ollama pull qwen3:8b` on the host first. Add a hub by prefixing the line with
+`STEWARD_HA_URL=http://host.docker.internal:8123 STEWARD_HA_TOKEN=…`; the hub is
+optional, everything else works without it. `--no-hermes` (or
+`STEWARD_HERMES=0`) starts the control plane alone. The UI is
 <http://127.0.0.1:8790/ui>.
 
 From a clone instead — no registry login, `docker compose` builds
-`steward:local` on first use:
+`steward:local` on first use and starts both containers:
 
 ```bash
 git clone https://github.com/rdxhemadri/Automation.git && cd Automation
-cp .env.example .env      # put one model key in it, or leave it for Ollama
-docker compose up -d
+OPENAI_API_KEY=sk-… docker compose up -d
 ```
 
 The image is public and pulls without `docker login`;

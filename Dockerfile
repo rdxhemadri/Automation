@@ -2,11 +2,11 @@
 #
 # Steward — identity daemon, MCP servers and CLI in one image.
 #
-# Everything mutable lives in /data (config, SQLite, Hermes profiles), so the
+    # Everything mutable lives in /data (config, SQLite, Hermes profiles), so the
 # container is disposable and the volume is the installation. The desktop half
 # (browser profiles, app launch) still needs a real desktop session: run Hermes
-# on the machine whose screen people use, or take the optional Hermes service in
-# docker-compose.yml.
+# on the machine whose screen people use, or use the agent's own container
+# (`steward-hermes`, started by docker-compose.yml) with a chat gateway.
 ARG PYTHON_VERSION=3.12
 
 # ---------------------------------------------------------------- build ----
@@ -25,7 +25,7 @@ RUN pip wheel --wheel-dir /wheels .
 # -------------------------------------------------------------- runtime ----
 FROM python:${PYTHON_VERSION}-slim AS runtime
 
-ARG STEWARD_VERSION=0.4.0
+ARG STEWARD_VERSION=0.5.0
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 

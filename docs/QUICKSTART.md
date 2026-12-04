@@ -135,24 +135,20 @@ Two ways to install this step. **Docker** is shorter and leaves no Python on the
 host; the venv below is the way to change Steward itself.
 
 **Option A — Docker (Windows, macOS, Linux, WSL2).** Docker Desktop running is
-the only prerequisite.
+the only prerequisite, and this is one command:
 
 ```bash
-git clone https://github.com/rdxhemadri/Automation.git
-cd Automation
-mkdir -p var
-docker compose run --rm -it steward steward init     # builds steward:local on first use
-docker compose up -d
-docker compose exec steward steward doctor
+curl -fsSL https://raw.githubusercontent.com/rdxhemadri/Automation/main/scripts/install_container.sh \
+  | OPENAI_API_KEY=sk-… bash
+docker exec steward steward doctor
 ```
 
-No registry login: the compose file builds the image from the checkout. Once the
-GHCR package is public, `STEWARD_IMAGE=ghcr.io/rdxhemadri/steward-agent:latest docker
-compose up -d --pull always` uses the published image instead.
-
-That writes `steward.yaml`, `.env` and the Hermes profiles **inside `var/`**, and
-the daemon listens on `127.0.0.1:8790`, same as Option B. Full guide:
-[SETUP-DOCKER.md](SETUP-DOCKER.md).
+It starts two containers on one volume: Steward and the Hermes agent. Steward
+writes `steward.yaml`, the token, the Hermes profiles, their skills and memory
+on first start; the Hermes container starts with all of it. The API is
+`127.0.0.1:8790`, the UI is `/ui`, same as Option B. No key: `ollama pull
+qwen3:8b` on the host. No clone and no registry login: the image is public.
+Full guide: [SETUP-DOCKER.md](SETUP-DOCKER.md).
 
 **Option B — Python venv.**
 

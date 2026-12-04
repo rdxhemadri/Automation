@@ -13,6 +13,7 @@ on:
       - ".dockerignore"
       - "pyproject.toml"
       - "src/**"
+      - "scripts/install_container.sh"
       - ".github/workflows/docker.yml"
   push:
     branches: [main]
@@ -24,6 +25,7 @@ on:
       - ".dockerignore"
       - "pyproject.toml"
       - "src/**"
+      - "scripts/install_container.sh"
       - ".github/workflows/docker.yml"
   workflow_dispatch:
 
@@ -102,6 +104,27 @@ jobs:
           docker run --rm -v "$PWD/var:/data" "$IMAGE" steward doctor || true
           docker run --rm -v "$PWD/var:/data" "$IMAGE" steward doctor | grep -q "config"
 
+      - name: The one command installs a working pair of containers
+        run: |
+          # SETUP-DOCKER.md §0 tells a client to run this file. Point it at
+          # the image this job built, and keep the Hermes container off: that
+          # image is a registry pull, and CI has no chat platform for a
+          # gateway to answer on.
+          bash -n scripts/install_container.sh
+          STEWARD_IMAGE="$IMAGE" STEWARD_HERMES=0 \
+            STEWARD_NAME=steward-one STEWARD_VOLUME=steward-one-data \
+            STEWARD_NETWORK=steward-one-net STEWARD_PORT=8793 \
+            bash scripts/install_container.sh
+          curl -fsS http://127.0.0.1:8793/healthz
+          echo
+          docker exec steward-one test -f /data/steward.yaml
+          docker exec steward-one test -f /data/hermes/profiles/arjun/memories/MEMORY.md
+          docker exec steward-one test -f /data/hermes/skills/house/house-devices/SKILL.md
+          docker exec steward-one steward doctor | grep -q config
+          docker rm -f steward-one
+          docker volume rm steward-one-data
+          docker network rm steward-one-net
+
       - name: One command boots with only a model key set
         run: |
           # The buyer's whole install: pull, run with a volume and a key. No
@@ -174,7 +197,10 @@ jobs:
           docker compose config --quiet
           # Free the published port from the previous step's container.
           docker rm -f steward-api >/dev/null 2>&1 || true
-          docker compose up -d --no-build --wait
+          # Only the control plane: this job has no chat platform for the
+          # Hermes gateway to answer on, and the one-command step above
+          # already covers the agent's half.
+          docker compose up -d --no-build --wait steward
           docker compose ps
           curl -fsS http://127.0.0.1:8790/healthz
           docker compose down -v
@@ -202,7 +228,9 @@ jobs:
       - name: Stop containers
         if: always()
         run: |
-          docker rm -f steward-api >/dev/null 2>&1 || true
+          docker rm -f steward-api steward-one >/dev/null 2>&1 || true
+          docker volume rm -f steward-one-data >/dev/null 2>&1 || true
+          docker network rm steward-one-net >/dev/null 2>&1 || true
           docker compose down -v >/dev/null 2>&1 || true
 
   publish:

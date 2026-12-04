@@ -42,7 +42,7 @@ curl -s http://127.0.0.1:8790/healthz
 | container restarts in a loop, log says `STEWARD_TOKEN` | no `/data/.env` yet | `docker compose run --rm -it steward steward init` |
 | `docker compose` cannot find `var/` or the config | compose run outside the checkout | `cd` into the repo, or pass `-f /path/docker-compose.yml` |
 | files in `var/` owned by root | bind mount, no uid mapping (Linux/WSL2 only) | `STEWARD_UID=$(id -u) STEWARD_GID=$(id -g) docker compose up -d --force-recreate` |
-| `docker compose exec` says no such service | profile or wrong project | `docker compose ps`, `docker compose --profile hermes ps` |
+| `docker compose exec` says no such service | wrong project | `docker compose ps`; the agent container is `steward-hermes` |
 
 ---
 

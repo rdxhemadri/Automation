@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# Steward + Hermes from one command.
+#
+#   curl -fsSL https://raw.githubusercontent.com/rdxhemadri/Automation/main/scripts/install_container.sh | bash
+#
+# With a cloud model, one key in front of it:
+#
+#   curl -fsSL …/install_container.sh | OPENAI_API_KEY=sk-… bash
+#
+# A local model needs no key: keep Ollama on the host (`ollama pull qwen3:8b`)
+# and `steward init` points every profile at it.
+#
+# What it does, in order: pull the image, create one volume and one network,
+# start Steward, wait for its health check (the first start writes
+# steward.yaml, the token, one Hermes profile per person, the skills, their
+# memory and the plugin), then start the Hermes agent on the same volume.
+# Nothing is cloned and there is no second step.
+#
+# Optional flags (every one also has an environment variable):
+#   --ha-url URL --ha-token TOKEN    hub   (STEWARD_HA_URL/STEWARD_HA_TOKEN)
+#   --provider KEY --model NAME      model (STEWARD_LLM_PROVIDER/…_MODEL)
+#   --base-url URL                   local (STEWARD_LLM_BASE_URL)
+#   --port N                         published port (STEWARD_PORT, 8790)
+#   --no-hermes                      Steward only (STEWARD_HERMES=0)
+#
+# Environment: STEWARD_IMAGE, STEWARD_HERMES_IMAGE, STEWARD_NAME,
+# STEWARD_HERMES_NAME, STEWARD_VOLUME, STEWARD_NETWORK, STEWARD_UID,
+# STEWARD_GID, OLLAMA_HOST, TELEGRAM_BOT_TOKEN, DISCORD_BOT_TOKEN,
+# SLACK_BOT_TOKEN.
+set -euo pipefail
+
+image="${STEWARD_IMAGE:-ghcr.io/rdxhemadri/steward-agent:latest}"
+hermes_image="${STEWARD_HERMES_IMAGE:-nousresearch/hermes-agent:latest}"
+name="${STEWARD_NAME:-steward}"
+hermes_name="${STEWARD_HERMES_NAME:-steward-hermes}"
+volume="${STEWARD_VOLUME:-steward-data}"
+network="${STEWARD_NETWORK:-steward-net}"
+port="${STEWARD_PORT:-8790}"
+with_hermes="${STEWARD_HERMES:-1}"
+ha_url="${STEWARD_HA_URL:-${HA_URL:-}}"
+ha_token="${STEWARD_HA_TOKEN:-${HA_TOKEN:-}}"
+provider="${STEWARD_LLM_PROVIDER:-}"
+model="${STEWARD_LLM_MODEL:-}"
+base_url="${STEWARD_LLM_BASE_URL:-}"
+ollama="${OLLAMA_HOST:-http://host.docker.internal:11434}"
+
+usage() {
+    cat <<'TEXT'
+usage: install_container.sh [options]
+
+  --ha-url URL   --ha-token TOKEN   Home Assistant URL and long-lived token
+  --provider KEY                    ollama | openai | anthropic | gemini | ...
+  --model NAME                      the model, spelled as the provider does
+  --base-url URL                    OpenAI-compatible endpoint (local model)
+  --port N                          host port for the API (default 8790)
+  --no-hermes                       start the control plane only
+  -h, --help
+
+Reads these from the environment too: OPENAI_API_KEY, ANTHROPIC_API_KEY,
+GEMINI_API_KEY, OPENROUTER_API_KEY, NOUS_API_KEY (the one you have),
+STEWARD_IMAGE, STEWARD_HERMES_IMAGE, STEWARD_VOLUME, STEWARD_NETWORK,
+STEWARD_PORT, STEWARD_HERMES=0, TELEGRAM_BOT_TOKEN, DISCORD_BOT_TOKEN,
+SLACK_BOT_TOKEN, OLLAMA_HOST.
+TEXT
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --ha-url) ha_url="${2:?--ha-url needs a URL}"; shift 2 ;;
+        --ha-token) ha_token="${2:?--ha-token needs a token}"; shift 2 ;;
+        --provider) provider="${2:?--provider needs a name}"; shift 2 ;;
+        --model) model="${2:?--model needs a name}"; shift 2 ;;
+        --base-url) base_url="${2:?--base-url needs a URL}"; shift 2 ;;
+        --port) port="${2:?--port needs a number}"; shift 2 ;;
+        --no-hermes) with_hermes=0; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
+    esac
+done
+
+echo "Steward one command: $image"
+
+if ! command -v docker >/dev/null 2>&1; then
+    echo "Docker is required: https://docs.docker.com/get-docker/" >&2
+    exit 1
+fi
+if ! docker info >/dev/null 2>&1; then
+    echo "Docker is installed but not running (start Docker Desktop or dockerd)." >&2
+    exit 1
+fi
+
+pull() {
+    # A locally built tag (compose, CI) cannot be pulled; that is not an error
+    # if the image is already there.
+    if docker pull "$1" >/dev/null 2>&1; then
+        return 0
+    fi
+    if docker image inspect "$1" >/dev/null 2>&1; then
+        echo "  using the local image $1"
+        return 0
+    fi
+    echo "cannot pull $1 and it is not local" >&2
+    return 1
+}
+
+pull "$image" || exit 1
+
+# One uid for both containers: the Steward entrypoint chowns the volume, and
+# the Hermes image drops to the same id, so the two can share it. On Linux that
+# is the person running this, so the files are theirs on the host.
+uid="${STEWARD_UID:-10001}"
+gid="${STEWARD_GID:-10001}"
+if [ "$(uname -s)" = "Linux" ]; then
+    uid="${STEWARD_UID:-$(id -u)}"
+    gid="${STEWARD_GID:-$(id -g)}"
+fi
+
+envs=()
+add_env() {
+    # No empty values: `-e OPENAI_API_KEY=` would tell `steward init` a key is
+    # present and empty, and it would stop detecting Ollama instead.
+    if [ -n "${2:-}" ]; then
+        envs+=(-e "$1=$2")
+    fi
+}
+
+add_env STEWARD_CONFIG /data/steward.yaml
+add_env STEWARD_DB /data/var/steward.db
+add_env STEWARD_UID "$uid"
+add_env STEWARD_GID "$gid"
+add_env STEWARD_LLM_PROVIDER "$provider"
+add_env STEWARD_LLM_MODEL "$model"
+add_env STEWARD_LLM_BASE_URL "$base_url"
+add_env HA_URL "$ha_url"
+add_env HA_TOKEN "$ha_token"
+add_env STEWARD_HA_URL "$ha_url"
+add_env STEWARD_HA_TOKEN "$ha_token"
+for key in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY \
+           OPENROUTER_API_KEY NOUS_API_KEY DEEPSEEK_API_KEY GROQ_API_KEY \
+           MISTRAL_API_KEY XAI_API_KEY LM_API_KEY; do
+    add_env "$key" "${!key:-}"
+done
+
+docker volume create "$volume" >/dev/null
+docker network create "$network" >/dev/null 2>&1 || true
+
+if docker container inspect "$name" >/dev/null 2>&1; then
+    echo "  replacing the existing container $name (the volume $volume is kept)"
+    docker rm -f "$name" >/dev/null
+fi
+
+docker run -d --name "$name" --restart unless-stopped --init \
+    --network "$network" -p "127.0.0.1:$port:8790" \
+    -v "$volume:/data" ${envs[@]+"${envs[@]}"} "$image" >/dev/null
+
+echo "  waiting for $name (the first start writes config, profiles and skills)"
+status=""
+i=0
+while [ "$i" -lt 120 ]; do
+    status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$name" 2>/dev/null || echo missing)
+    case "$status" in
+        healthy|running) break ;;
+    esac
+    i=$((i + 1))
+    sleep 1
+done
+case "$status" in
+    healthy|running) ;;
+    *)
+        echo "  $name did not become healthy (status: $status)" >&2
+        docker logs --tail 40 "$name" >&2 || true
+        echo "  the container is left in place: fix the cause above, then re-run" >&2
+        exit 1
+        ;;
+esac
+
+if [ "$with_hermes" != "0" ]; then
+    if pull "$hermes_image"; then
+        # Each profile's own MCP URL is http://127.0.0.1:8790. Sharing this
+        # container's network namespace makes loopback mean Steward, so the
+        # config `steward init` wrote needs no edit for a container.
+        token=$(docker exec "$name" sh -c 'sed -n "s/^STEWARD_TOKEN=//p" /data/.env 2>/dev/null | tail -1' || true)
+        henvs=(-e HERMES_HOME=/data/hermes -e HERMES_UID="$uid" -e HERMES_GID="$gid")
+        henvs+=(-e STEWARD_URL="http://127.0.0.1:8790")
+        henvs+=(-e OLLAMA_HOST="$ollama")
+        if [ -n "$token" ]; then
+            henvs+=(-e "STEWARD_TOKEN=$token")
+        fi
+        # The model key is read by the agent itself, so it has to be in this
+        # container's environment: `steward init` detects the provider from it
+        # but is not asked (and has no reason) to copy a process-only key into
+        # a profile's `.env`.
+        for key in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY \
+                   OPENROUTER_API_KEY NOUS_API_KEY DEEPSEEK_API_KEY GROQ_API_KEY \
+                   MISTRAL_API_KEY XAI_API_KEY LM_API_KEY \
+                   TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN; do
+            if [ -n "${!key:-}" ]; then
+                henvs+=(-e "$key=${!key}")
+            fi
+        done
+        if docker container inspect "$hermes_name" >/dev/null 2>&1; then
+            docker rm -f "$hermes_name" >/dev/null
+        fi
+        docker run -d --name "$hermes_name" --restart unless-stopped --init \
+            --network "container:$name" -v "$volume:/data" \
+            ${henvs[@]+"${henvs[@]}"} "$hermes_image" >/dev/null
+        sleep 5
+        hstatus=$(docker inspect -f '{{.State.Status}}' "$hermes_name" 2>/dev/null || echo missing)
+        if [ "$hstatus" = "running" ]; then
+            echo "  $hermes_name is running (the agent, on the same volume)"
+        else
+            echo "  $hermes_name is $hstatus; its logs:" >&2
+            docker logs --tail 30 "$hermes_name" >&2 || true
+        fi
+    else
+        echo "  skipping the Hermes container: its image could not be pulled" >&2
+    fi
+fi
+
+echo
+echo "Steward  http://127.0.0.1:$port   UI /ui   health /healthz"
+if [ "$with_hermes" != "0" ]; then
+    echo "Hermes   container $hermes_name; logs: docker logs -f $hermes_name"
+fi
+echo "Data     volume $volume (steward.yaml, .env, var/steward.db, hermes/)"
+echo
+echo "Next:"
+echo "  docker exec $name steward doctor"
+echo "  docker exec $name steward demo"
+if [ "$with_hermes" != "0" ]; then
+    echo "  docker exec -it $hermes_name /opt/hermes/.venv/bin/hermes chat"
+fi
+echo
+names="$name"
+if [ "$with_hermes" != "0" ]; then
+    names="$name $hermes_name"
+fi
+echo "Stop:   docker stop $names   (the data stays in $volume)"
+echo "Remove: docker rm -f $names && docker volume rm $volume"

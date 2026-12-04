@@ -438,7 +438,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     elif Path("/.dockerenv").exists() or Path("/run/.containerenv").exists():
         # The image is the control plane, not the agent loop. Say which of the
         # two supported ways to add Hermes is one command away from here.
-        hint = "install Hermes on the desk that uses it, or `docker compose --profile hermes up -d`"
+        hint = "install Hermes on the desk that uses it, or start the container: `docker compose up -d`"
     else:
         hint = "install Hermes Agent first"
     checks.append(("hermes on PATH", bool(hermes), hint))

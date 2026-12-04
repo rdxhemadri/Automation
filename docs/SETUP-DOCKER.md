@@ -1,8 +1,9 @@
 # Steward in Docker
 
-One container, one volume, no Python on the host. This is the shortest install
-and the one to recommend to anyone who already runs Docker Desktop, because it
-makes the whole installation disposable: delete the container, keep the folder,
+Two containers, one volume, no Python on the host. This is the shortest install
+and the one to recommend to anyone who already runs Docker Desktop: pull, start,
+and the first run writes the config, the profiles, their skills and their memory.
+The whole installation is disposable — delete the containers, keep the volume,
 and nothing is left behind in `%APPDATA%`, `~/Library` or a half-used venv.
 
 | You have | Use |
@@ -23,19 +24,34 @@ keep everything in containers and use a chat gateway instead of a desktop.
 
 ## 0. The shortest path (one command)
 
-If you only read one section, read this one. Pull the image, run it with a
-volume and one model key, and the container does the rest on first start: it
-writes `steward.yaml`, generates the token, creates one Hermes profile per
-person, installs the shipped skills and seeds each profile's memory, then serves
-the API.
+If you only read one section, read this one. This is the whole install — pull
+the image, create the volume, start Steward, wait for it to set itself up, then
+start the Hermes agent on the same volume:
 
 ```bash
-docker volume create steward-data
-docker run -d --name steward --restart unless-stopped \
-  -p 127.0.0.1:8790:8790 -v steward-data:/data \
-  -e OPENAI_API_KEY=sk-… \
-  ghcr.io/rdxhemadri/steward-agent:latest
+curl -fsSL https://raw.githubusercontent.com/rdxhemadri/Automation/main/scripts/install_container.sh \
+  | OPENAI_API_KEY=sk-… bash
 ```
+
+On first start Steward writes `steward.yaml`, generates the token, creates one
+Hermes profile per person, installs the shipped skills, seeds each profile's
+memory and copies the plugin. The Hermes container then starts on the same
+volume, so it already has those profiles, skills, memory, plugin and the three
+MCP servers — no second setup step and no second `steward init`.
+
+The one substitution is the model, and the local option needs no key at all:
+
+| Instead of `OPENAI_API_KEY=sk-…` | Use |
+|---|---|
+| Anthropic | `ANTHROPIC_API_KEY=sk-ant-…` |
+| Gemini | `GEMINI_API_KEY=…` |
+| OpenRouter | `OPENROUTER_API_KEY=sk-or-…` |
+| a local model (Ollama on the host) | nothing: `ollama pull qwen3:8b` first, and the defaults find it |
+| a named provider or model | `STEWARD_LLM_PROVIDER=openrouter STEWARD_LLM_MODEL=anthropic/claude-sonnet-4.5` |
+| Home Assistant | `STEWARD_HA_URL=http://host.docker.internal:8123 STEWARD_HA_TOKEN=…` |
+| a chat platform for the agent | `TELEGRAM_BOT_TOKEN=…` (or `DISCORD_BOT_TOKEN`, `SLACK_BOT_TOKEN`) |
+
+Put those in front of `bash` on the same line, together with the model key.
 
 **Checkpoint** (a few seconds later):
 
@@ -43,30 +59,13 @@ docker run -d --name steward --restart unless-stopped \
 curl -fsS http://127.0.0.1:8790/healthz          # {"ok":true}
 docker exec steward steward doctor               # PASS/FAIL per link
 docker exec steward ls /data/hermes/profiles     # arjun priya guest
-docker exec steward ls /data/hermes/skills        # house media identity
+docker exec steward ls /data/hermes/skills       # house media identity
+docker logs --tail 20 steward-hermes
 ```
 
-The three substitutions a buyer makes, and nothing else:
-
-| Instead of `OPENAI_API_KEY=sk-…` | Use |
-|---|---|
-| Anthropic | `-e ANTHROPIC_API_KEY=sk-ant-…` |
-| Gemini | `-e GEMINI_API_KEY=…` |
-| OpenRouter | `-e OPENROUTER_API_KEY=sk-or-…` |
-| Ollama on the host | `-e STEWARD_LLM_BASE_URL=http://host.docker.internal:11434/v1` (and `ollama pull qwen3:8b` first) |
-| a named provider or model | `-e STEWARD_LLM_PROVIDER=openrouter -e STEWARD_LLM_MODEL=anthropic/claude-sonnet-4.5` |
-
-Home Assistant is the optional fourth:
-
-```bash
-docker rm -f steward
-docker run -d --name steward --restart unless-stopped \
-  -p 127.0.0.1:8790:8790 -v steward-data:/data \
-  -e OPENAI_API_KEY=sk-… \
-  -e STEWARD_HA_URL=http://host.docker.internal:8123 \
-  -e STEWARD_HA_TOKEN=… \
-  ghcr.io/rdxhemadri/steward-agent:latest
-```
+Two containers are now up: `steward` (identity daemon, MCP servers, CLI) and
+`steward-hermes` (the agent harness). They share one volume, and that volume is
+the whole installation — back it up and you have backed up Steward.
 
 The example config ships with the demo household (`arjun`, `priya`, `guest`) so
 the demo and the docs match. Rename them on the volume — that is the only file
@@ -76,6 +75,19 @@ a buyer edits:
 docker exec steward sed -i 's/Rao Residence/Our House/' /data/steward.yaml
 docker restart steward
 ```
+
+**Without the script.** The same two containers come from a clone, where compose
+builds the image locally and needs no registry account:
+
+```bash
+git clone https://github.com/rdxhemadri/Automation.git && cd Automation
+OPENAI_API_KEY=sk-… docker compose up -d
+```
+
+`docker compose up -d steward` starts only the control plane — use it when
+Hermes already runs on the desk whose screen people use
+([HERMES-INTEGRATION.md](HERMES-INTEGRATION.md)). `--no-hermes` does the same
+for the one-command script above.
 
 Everything below is the same install written out step by step, for when
 something does not behave or when you would rather build the image yourself.
@@ -222,16 +234,21 @@ hermes chat
 ```
 
 **With Hermes in a container as well** — the `hermes` service in
-`docker-compose.yml`, sharing `var/hermes` with Steward:
+`docker-compose.yml`, which runs as `steward-hermes` on Steward's volume and
+network namespace, so the loopback URL in every profile is correct there too:
 
 ```bash
-docker compose --profile hermes up -d
-docker compose logs -f hermes
+docker compose up -d
+docker logs -f steward-hermes
+docker exec -it steward-hermes /opt/hermes/.venv/bin/hermes chat
 ```
 
 That container has no desktop either, so pair it with a gateway (Telegram,
-Discord, Slack) or use it for the Home Assistant half only. Put the model key in
-`var/hermes/.env`, or point `OLLAMA_HOST` at a server on the host.
+Discord, Slack) by putting one bot token in a repo-root `.env`;
+`docker compose up -d` passes it through. The daemon token is in
+`var/hermes/.env`, written by `steward init`, and the model key is passed
+through from the environment. A local model on the host is reached through
+`OLLAMA_HOST`.
 
 **Try it without any hardware or key:**
 

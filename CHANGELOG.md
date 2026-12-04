@@ -4,6 +4,37 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [0.5.0] — 2026-12-04
+
+One command now installs both halves: the control plane *and* the Hermes agent,
+on one volume, with the profiles, skills, memory and plugin already in place.
+
+### Added
+
+* **`scripts/install_container.sh`** — the one command `SETUP-DOCKER.md` now
+  gives a client: it pulls `ghcr.io/rdxhemadri/steward-agent`, creates the
+  volume and the network, starts Steward, waits for its health check (the
+  entrypoint runs `steward init --yes` on first start), then starts
+  `nousresearch/hermes-agent` on the same volume. Nothing has to be cloned and
+  there is no second step; `--no-hermes` keeps the control plane alone, and
+  every flag also has an environment variable so a single line can carry the
+  model key and the hub.
+* **The Hermes container is part of the default install.** `docker compose up
+  -d` starts `steward` and `steward-hermes`; the `hermes` profile gate is
+  gone, and the agent shares Steward's network namespace so the profile's own
+  `http://127.0.0.1:8790` MCP URL is correct inside it. `docker compose up -d
+  steward` starts only the control plane.
+* `steward init` also writes the default profile's `.env`, so `hermes chat`
+  on the host and the `steward-hermes` container read the same daemon token
+  the per-person profiles do instead of connecting with an empty one. The model
+  key is passed to the agent's container through its environment, where the
+  agent reads it itself.
+* The `hermes` compose service and the one-command script pass the model keys
+  (and an optional chat-platform token) to the agent container.
+* Docker CI runs `scripts/install_container.sh` against the image it built,
+  with the Hermes container off, so the documented one command is exercised
+  on every change.
+
 ## [0.4.0] — 2026-12-04
 
 One command, no empty profile. The container sets itself up, and every profile

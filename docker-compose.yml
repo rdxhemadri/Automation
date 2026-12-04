@@ -1,16 +1,21 @@
-# Steward in Docker — the control plane, on a machine that stays on.
+# Steward in Docker — the control plane and the Hermes agent, on a machine
+# that stays on.
 #
-#   docker compose run --rm -it steward steward init   # once: config + profiles
-#   docker compose up -d                               # daemon, restarts on boot
+#   OPENAI_API_KEY=sk-… docker compose up -d    # both containers, one command
 #   docker compose exec steward steward doctor
+#   docker logs -f steward-hermes
+#
+# `docker compose up -d` starts both services: Steward and the agent harness.
+# `docker compose up -d steward` starts only the control plane — use it when
+# Hermes already runs on the desk whose screen people use. Without a clone, the
+# same install is one command: scripts/install_container.sh (SETUP-DOCKER.md §0).
 #
 # Works the same on Docker Desktop for Windows and macOS, on Linux, and inside
 # WSL2 with Docker Desktop integration. Full guide: docs/SETUP-DOCKER.md
 #
-# The optional `hermes` service (profile: hermes) runs the agent harness in a
-# container too, sharing the same Hermes data directory. It cannot drive the
-# host's desktop; use it with a gateway (Telegram/Discord) or only for the
-# Home Assistant half of the product.
+# No desktop session exists in either container: opening *your* signed-in
+# Chrome still needs Hermes on the machine whose screen people use
+# (docs/HERMES-INTEGRATION.md), or a chat gateway in the Hermes container.
 name: steward
 
 services:
@@ -27,7 +32,7 @@ services:
     init: true
     # No env_file: the entrypoint loads /data/.env, which `steward init` writes
     # inside the volume. Compose therefore works on a fresh clone with no
-    # configuration at all, before the first `docker compose run`.
+    # configuration at all, before the first start.
     environment:
       # Set these on Linux/WSL2 so files the container creates are yours:
       #   STEWARD_UID=$(id -u) STEWARD_GID=$(id -g) docker compose up -d
@@ -39,9 +44,9 @@ services:
       # Override anything from /data/.env here or in a repo-root .env.
       STEWARD_TOKEN: ${STEWARD_TOKEN:-}
       # The one choice beyond the volume: a model. Put one of these keys in a
-      # repo-root .env and `docker compose up -d` sets itself up on first
-      # start - no separate `steward init` step. Local models need none of
-      # them: run Ollama on the host and set STEWARD_LLM_BASE_URL instead.
+      # repo-root .env, or pass it in front of the command, and the first start
+      # configures itself - no separate `steward init` step. Local models need
+      # none of them: run Ollama on the host and set STEWARD_LLM_BASE_URL.
       STEWARD_LLM_PROVIDER: ${STEWARD_LLM_PROVIDER:-}
       STEWARD_LLM_MODEL: ${STEWARD_LLM_MODEL:-}
       STEWARD_LLM_BASE_URL: ${STEWARD_LLM_BASE_URL:-}
@@ -56,6 +61,10 @@ services:
       HA_TOKEN: ${HA_TOKEN:-}
       STEWARD_HA_URL: ${STEWARD_HA_URL:-}
       STEWARD_HA_TOKEN: ${STEWARD_HA_TOKEN:-}
+    extra_hosts:
+      # `host.docker.internal` is the host from inside the container, so a hub
+      # or an Ollama on the host is reachable with no change to the config.
+      - "host.docker.internal:host-gateway"
     ports:
       # Loopback only: the daemon holds the Home Assistant token and the
       # per-person profile tokens. Put a reverse proxy in front if you need it
@@ -79,27 +88,46 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  # Optional: the Hermes agent harness, same ./var/hermes directory as Steward.
-  # Enable with `docker compose --profile hermes up -d` after a first
-  # `docker compose run --rm steward steward init`, which writes the profiles.
+  # The Hermes agent harness, on Steward's volume and network namespace.
+  # `steward init` (run by the entrypoint on first start) writes the profiles,
+  # the skills, the memory, the plugin and the model key into /data/hermes, so
+  # this container starts with all of it in place and needs no setup step.
   #
-  # Needs a model: cloud key in ./var/hermes/.env, or a reachable Ollama on the
-  # host (`host.docker.internal` is the host from inside a container).
+  # Sharing Steward's network namespace makes the profile's own MCP URL
+  # (http://127.0.0.1:8790) mean Steward from here too; that is why the config
+  # `steward init` wrote needs no edit for a container.
+  #
+  # It has no desktop either. Talk to it through a chat gateway - put one bot
+  # token in a repo-root .env (TELEGRAM_BOT_TOKEN, DISCORD_BOT_TOKEN or
+  # SLACK_BOT_TOKEN) and `docker compose up -d` passes it through - or run
+  # `docker exec -it steward-hermes /opt/hermes/.venv/bin/hermes chat`.
   hermes:
-    image: nousresearch/hermes-agent:latest
+    image: ${STEWARD_HERMES_IMAGE:-nousresearch/hermes-agent:latest}
     container_name: steward-hermes
-    profiles: ["hermes"]
     restart: unless-stopped
     init: true
     command: ["gateway", "run"]
+    network_mode: "service:steward"
     environment:
-      STEWARD_URL: http://steward:8790
-      STEWARD_TOKEN: ${STEWARD_TOKEN:-}
+      HERMES_HOME: /data/hermes
+      HERMES_UID: ${STEWARD_UID:-10001}
+      HERMES_GID: ${STEWARD_GID:-10001}
+      STEWARD_URL: http://127.0.0.1:8790
+      # The agent reads its model key from its own environment, and `steward
+      # init` detects the provider from the same key on Steward's side.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      NOUS_API_KEY: ${NOUS_API_KEY:-}
+      # A local model on the host, for the profiles that use one.
       OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
     volumes:
-      - ./var/hermes:/opt/data
+      # The same volume as Steward: the profiles it wrote are this agent's home.
+      - ./var:/data
     depends_on:
       steward:
         condition: service_healthy

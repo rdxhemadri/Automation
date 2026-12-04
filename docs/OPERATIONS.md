@@ -93,14 +93,16 @@ launchctl list | grep steward
 ### Docker — the daemon in a container (all platforms)
 
 ```bash
-docker compose up -d                              # first start writes config, token, profiles
+docker compose up -d                              # both containers; first start writes config, token, profiles
 docker compose exec steward steward doctor
 docker compose logs -f --tail 100 steward
+docker logs -f --tail 100 steward-hermes          # the agent harness
 ```
 
 `docker compose run --rm -it steward steward init` is the interactive version
 of that first start, for changing the model or the hub by hand. Every command
-below is unchanged: the volume is the installation.
+below is unchanged: the volume is the installation. `docker compose up -d
+steward` starts only the control plane.
 
 Docker Desktop for Windows and macOS, plain Docker on Linux and Docker Desktop
 inside WSL2 all use the same three commands; the image is the same one the
@@ -112,11 +114,12 @@ Everything the install owns is `var/` — `steward.yaml`, `.env`, `steward.db`
 and nothing is left over on the host. Upgrades are `docker compose pull &&
 docker compose up -d`; there is no migration step in 0.x.
 
-The container runs the control plane. It cannot open your browser or launch a
-desktop app — no GUI session inside a container. For desktop control, run Hermes
-on the machine whose screen people use with `STEWARD_URL` pointing at this
-daemon ([HERMES-INTEGRATION.md](HERMES-INTEGRATION.md)); for a headless install,
-use the optional `hermes` compose profile with a chat gateway.
+The `steward` container runs the control plane and `steward-hermes` runs the
+agent on the same volume. Neither can open your browser or launch a desktop app —
+no GUI session inside a container. For desktop control, run Hermes on the
+machine whose screen people use with `STEWARD_URL` pointing at this daemon
+([HERMES-INTEGRATION.md](HERMES-INTEGRATION.md)); for a headless install, give
+the `steward-hermes` container a chat gateway token.
 
 Full guide, including the Windows/WSL2 specifics and a symptom table:
 [SETUP-DOCKER.md](SETUP-DOCKER.md).

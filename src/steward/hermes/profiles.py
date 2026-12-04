@@ -388,6 +388,10 @@ def sync_all(config: Config, *, provider: str = "", model: str = "",
     _merge_profile_config(
         default_home, model=model_block, mcp=mcp, overwrite_model=overwrite_model
     )
+    # The default profile is where `hermes chat` and the `steward-hermes`
+    # container start. Without this `.env` they have the MCP block but no model
+    # key and no daemon token, which reads as "the agent is broken".
+    _write_env(default_home, env)
     install_skills(default_home)
     seed_context(
         default_home,
