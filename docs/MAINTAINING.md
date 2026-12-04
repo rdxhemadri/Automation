@@ -18,7 +18,7 @@ and the release process, not about running a site — that is
 | `first run` job: clone into `$RUNNER_TEMP`, `pip install -e .`, then `tools/onboard_check.py` | the documented install path works on the pushed commit, not just in a developer's tree: `init`, `doctor`, daemon auth, `/ui`, `redteam`, `pilot`, `apply --plan`, `shadow` |
 | `tests/test_docs.py` (inside `pytest`) | every documented `steward` command and flag parses, every relative link resolves, and the version in `pyproject.toml`, `Dockerfile` and `__init__` agree |
 | `steward doctor --config steward.example.yaml` | the shipped example site is valid and the hard denies are intact |
-| wheel content check | the Hermes plugin, the MCP servers and the example site are actually in the package |
+| wheel content check | the Hermes plugin, the MCP servers, the shipped skills and the example site are actually in the package |
 | `docker build` | the daemon image still builds |
 
 Voice and face extras are **not** installed in the per-push job (~2 GB of torch);
@@ -45,7 +45,7 @@ entity, a browser that moved), not that a pull request broke something.
 | `platform.yml` | Windows and macOS kernels, real Chrome, `quser`, PowerShell focus? | on demand + weekly |
 | `voice.yml` | live 16 kHz capture and real speaker separation? | on demand + weekly |
 | `soak.yml` | still healthy in hour three: RSS, descriptors, WAL, p95? | on demand + weekly |
-| `docker.yml` | does the image the docs tell people to pull actually install and run? | every push touching `src/`, `Dockerfile`, compose; publishes to GHCR on `main` and tags |
+| `docker.yml` | does the image the docs tell people to pull actually install and run — including the one-command first start with only a model key? | every push touching `src/`, `Dockerfile`, compose; publishes to GHCR on `main` and tags |
 
 See [LAB.md](LAB.md) for what each one does and what it still cannot prove.
 `integration.yml` is the answer to "the unit tests use doubles, so how do you

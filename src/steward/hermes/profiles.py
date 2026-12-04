@@ -12,9 +12,13 @@ This module writes, idempotently:
 * ``~/.hermes/profiles/<person>/SOUL.md``      — identity and behaviour rules
 * ``~/.hermes/profiles/<person>/.env``         — ``STEWARD_TOKEN`` only
 * ``~/.hermes/plugins/steward/``               — native tools + hooks
+* ``<profile>/skills/<category>/<skill>/``      — the shipped skill catalog
+* ``<profile>/memories/MEMORY.md`` + ``USER.md`` — prebuilt context
 * the default profile's ``config.yaml``        — same MCP block, for ``hermes chat``
 
 It never overwrites unrelated keys: existing config is loaded and merged.
+Memory is written only when the file is missing, so what the agent has learned
+is never replaced by the seed.
 """
 
 from __future__ import annotations
@@ -35,6 +39,11 @@ from steward.models import Person
 
 PLUGIN_SOURCE = Path(__file__).resolve().parent / "plugin"
 PLUGIN_FILES = ("plugin.yaml", "__init__.py", "schemas.py", "tools.py")
+SKILLS_SOURCE = Path(__file__).resolve().parent / "skills"
+# Hermes caps these files and injects them at session start; a seed longer
+# than the cap would be truncated by Hermes itself, which reads as a bug here.
+MEMORY_LIMIT = 2200
+USER_LIMIT = 1375
 STEWARD_MODULES = {
     "steward-identity": "steward.mcp.identity",
     "steward-home": "steward.mcp.home",
@@ -103,6 +112,119 @@ def soul_markdown(person: Person, config: Config) -> str:
     if person.accounts:
         lines.append("Account labels: " + ", ".join(f"{k}={v}" for k, v in person.accounts.items()) + ".")
     return "\n".join(lines)
+
+
+def install_skills(target: Path) -> list[str]:
+    """Copy the shipped skill catalog into a profile's own ``skills/``.
+
+    Hermes loads skills from ``<HERMES_HOME>/skills/<category>/<name>/``. The
+    wheel ships them, so a fresh install has the house, account and identity
+    skills before the agent has ever run — that is the difference between "it
+    can do this" and "it knows how to do this here".
+    """
+    copied: list[str] = []
+    if not SKILLS_SOURCE.is_dir():
+        return copied
+    for source in sorted(SKILLS_SOURCE.rglob("SKILL.md")):
+        destination = target / "skills" / source.relative_to(SKILLS_SOURCE)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        copied.append(destination.parent.name)
+    return copied
+
+
+def _bounded(text: str, limit: int) -> str:
+    """Keep a seed under Hermes' per-file cap instead of being cut mid-word."""
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rsplit("\n", 1)[0] + "\n"
+
+
+def memory_notes(config: Config, daemon_url: str) -> str:
+    """``memories/MEMORY.md`` — the environment facts this site already has."""
+    site = config.site.get("name", "this site")
+    lines = [
+        f"# Steward notes for {site}",
+        "",
+        (
+            f"Site: {site} ({config.site.get('kind', 'home')}), "
+            f"timezone {config.site.get('timezone', 'UTC')}."
+        ),
+        "",
+        "## Where things are",
+        "- Config: steward.yaml (people, scenes, quiet hours). Secrets: .env.",
+        f"- Daemon: {daemon_url} - /healthz (no auth), /v1/identity (bearer), UI at /ui.",
+        "- CLI: `steward doctor` (every link), `steward demo`, `steward run`.",
+        "- MCP servers: steward-identity, steward-home, steward-desktop.",
+        "",
+        "## Tools",
+        "Read-only: who_is_here, explain_identity, person_profile, home_status, list_accounts.",
+        "Low risk: set_device, run_scene, open_app.",
+        "Needs a confident identity: open_url_as. Medium: open_service_as. Explicit: confirm_person.",
+        "",
+        "## Refused at any confidence",
+        "Unlock, disarm, disable a camera, money, sending a message as someone, shell.",
+        "`confirmed=true` does not override that; explain it and offer the safe alternative.",
+        "",
+        "## Five links, in order",
+        "config -> model -> Hermes profiles -> hub (Home Assistant) -> browser.",
+        "`steward doctor` names the one that is broken.",
+        "",
+    ]
+    return _bounded("\n".join(lines), MEMORY_LIMIT)
+
+
+def user_profile(person: Person | None, config: Config) -> str:
+    """``memories/USER.md`` — the person this profile belongs to."""
+    site = config.site.get("name", "this site")
+    if person is None:
+        people = ", ".join(p.name for p in config.people.values())
+        lines = [
+            f"# Everyone at {site}",
+            "",
+            f"This is the shared default profile. People here: {people}.",
+            "Ask who is speaking before any personal request; a per-person",
+            "profile is what makes voice, mail and accounts correct.",
+            "",
+        ]
+        return _bounded("\n".join(lines), USER_LIMIT)
+
+    lines = [
+        f"# {person.name}",
+        "",
+        f"- Role at {site}: {person.role}.",
+    ]
+    if person.apps:
+        lines.append(f"- Usual apps: {', '.join(person.apps)}.")
+    if person.accounts:
+        labels = ", ".join(f"{k}={v}" for k, v in person.accounts.items())
+        lines.append(f"- Account labels: {labels}.")
+    quiet = person.quiet_hours or {}
+    if quiet.get("start") or quiet.get("end"):
+        lines.append(f"- Quiet hours: {quiet.get('start', '?')}-{quiet.get('end', '?')}.")
+    lines.extend(
+        [
+            "",
+            "Voice, device presence and OS login place you here; a guess is never acted on.",
+            "Address me as this person once `who_is_here` says `confident`.",
+            "",
+        ]
+    )
+    return _bounded("\n".join(lines), USER_LIMIT)
+
+
+def seed_context(target: Path, *, notes: str, profile: str) -> list[str]:
+    """Write ``memories/MEMORY.md`` and ``USER.md`` once, never over a change."""
+    written: list[str] = []
+    directory = target / "memories"
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, text in (("MEMORY.md", notes), ("USER.md", profile)):
+        path = directory / name
+        if path.exists():
+            continue
+        path.write_text(text, encoding="utf-8")
+        written.append(str(path))
+    return written
 
 
 def _merge_profile_config(
@@ -220,6 +342,16 @@ def ensure_profile(person: Person, config: Config, *, model: dict | None,
         f"profile {person.profile}: {'updated' if existed else 'created'} "
         f"({target})"
     )
+    skills = install_skills(target)
+    seeded = seed_context(
+        target,
+        notes=memory_notes(config, env.get("STEWARD_URL", "http://127.0.0.1:8790")),
+        profile=user_profile(person, config),
+    )
+    if skills:
+        lines.append(f"  skills: {', '.join(skills)}")
+    if seeded:
+        lines.append(f"  context: {len(seeded)} memory file(s) seeded")
     return lines
 
 
@@ -255,6 +387,12 @@ def sync_all(config: Config, *, provider: str = "", model: str = "",
     default_home.mkdir(parents=True, exist_ok=True)
     _merge_profile_config(
         default_home, model=model_block, mcp=mcp, overwrite_model=overwrite_model
+    )
+    install_skills(default_home)
+    seed_context(
+        default_home,
+        notes=memory_notes(config, env.get("STEWARD_URL", "http://127.0.0.1:8790")),
+        profile=user_profile(None, config),
     )
     lines.append(f"default profile updated ({default_home / 'config.yaml'})")
 

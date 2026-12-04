@@ -65,7 +65,9 @@ jobs:
           wheel = glob.glob('dist/*.whl')[0]
           names = zipfile.ZipFile(wheel).namelist()
           for required in ('steward/hermes/plugin/plugin.yaml', 'steward/mcp/home.py',
-                           'steward/steward.example.yaml', 'steward/ui/index.html'):
+                           'steward/steward.example.yaml', 'steward/ui/index.html',
+                           'steward/hermes/skills/house/house-devices/SKILL.md',
+                           'steward/hermes/skills/identity/who-is-here/SKILL.md'):
               if required not in names:
                   sys.exit(f'{required} missing from {wheel}')
           print('wheel contents ok')

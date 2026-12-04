@@ -7,6 +7,12 @@ deeper guide if something does not behave.
 can install software on, and either a GPU with 8 GB+ VRAM (local model) or a
 payment card (cloud model).
 
+> **In a hurry, or no Python on the host?** The Docker path is one command once
+> the image is pulled ([SETUP-DOCKER.md](SETUP-DOCKER.md) §0): run it with a
+> volume and one model key, and the container writes its own config, token,
+> profiles, skills and memory on first start. Steps 1–2 below are still the
+> place to learn what a working model looks like.
+
 > Rule for the whole page: **do not move to the next step until the checkpoint
 > prints what it should.** Hermes with a broken model still starts, and then
 > every later step fails in a confusing way.

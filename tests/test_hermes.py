@@ -144,3 +144,63 @@ def test_profile_routes_stub_is_valid_json(config):
     payload = json.loads(print_profile_routes(config))
     assert payload["gateway"]["multiplex_profiles"] is True
     assert len(payload["gateway"]["profile_routes"]) == len(config.people)
+
+
+def test_sync_all_installs_skills_and_seeds_context(config, tmp_path, monkeypatch):
+    """A fresh install must know the house and the person before the first turn."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+    sync_all(config, provider="openai", model="gpt-4o-mini",
+             env={"STEWARD_TOKEN": "abc"})
+
+    arjun = profile_dir("arjun")
+    skill = arjun / "skills" / "house" / "house-devices" / "SKILL.md"
+    assert skill.exists()
+    text = skill.read_text(encoding="utf-8")
+    assert "name: house-devices" in text
+    assert "category: house" in text
+    assert (arjun / "skills" / "media" / "personal-accounts" / "SKILL.md").exists()
+    assert (arjun / "skills" / "identity" / "who-is-here" / "SKILL.md").exists()
+
+    memory = (arjun / "memories" / "MEMORY.md").read_text(encoding="utf-8")
+    assert "Test House" in memory
+    assert "who_is_here" in memory
+    user = (arjun / "memories" / "USER.md").read_text(encoding="utf-8")
+    assert "Arjun" in user
+
+    # The default profile gets the same seeds, so a plain `hermes chat` knows
+    # where the daemon is and who lives here.
+    home = tmp_path / "hermes"
+    assert (home / "skills" / "identity" / "who-is-here" / "SKILL.md").exists()
+    assert "Test House" in (home / "memories" / "MEMORY.md").read_text(encoding="utf-8")
+
+
+def test_sync_all_keeps_memory_the_agent_learned(config, tmp_path, monkeypatch):
+    """Re-running `init` must not erase what the agent has written down."""
+    home = tmp_path / "hermes"
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    memories = home / "profiles" / "arjun" / "memories"
+    memories.mkdir(parents=True)
+    learned = "learned: the lounge lamp is light.lounge_lamp\n"
+    (memories / "MEMORY.md").write_text(learned, encoding="utf-8")
+
+    sync_all(config, provider="openai", model="gpt-4o-mini",
+             env={"STEWARD_TOKEN": "x"})
+
+    assert (memories / "MEMORY.md").read_text(encoding="utf-8") == learned
+    # USER.md was missing, so the seed is allowed to fill that one.
+    assert (memories / "USER.md").exists()
+
+
+def test_seeded_memory_fits_the_hermes_caps(config):
+    """Hermes truncates these files; a seed over the cap reads as a bug here."""
+    from steward.hermes.profiles import (
+        MEMORY_LIMIT,
+        USER_LIMIT,
+        memory_notes,
+        user_profile,
+    )
+
+    assert len(memory_notes(config, "http://127.0.0.1:8790")) <= MEMORY_LIMIT
+    for person in config.people.values():
+        assert len(user_profile(person, config)) <= USER_LIMIT
+    assert len(user_profile(None, config)) <= USER_LIMIT

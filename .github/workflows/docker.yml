@@ -92,9 +92,44 @@ jobs:
           test -f var/.env
           grep -q '^STEWARD_TOKEN=.\+' var/.env
           test -d var/hermes/profiles
+          # Prebuilt context: skills and memory are written by `init`, not left
+          # for the agent to discover on its first turn.
+          test -f var/hermes/skills/house/house-devices/SKILL.md
+          test -f var/hermes/profiles/arjun/memories/MEMORY.md
+          test -f var/hermes/profiles/arjun/memories/USER.md
+          grep -q "Arjun" var/hermes/profiles/arjun/memories/USER.md
           # The example is a real config the daemon accepts.
           docker run --rm -v "$PWD/var:/data" "$IMAGE" steward doctor || true
           docker run --rm -v "$PWD/var:/data" "$IMAGE" steward doctor | grep -q "config"
+
+      - name: One command boots with only a model key set
+        run: |
+          # The buyer's whole install: pull, run with a volume and a key. No
+          # separate `steward init`, no file to edit before it works.
+          rm -rf var-auto && mkdir -p var-auto
+          docker run -d --name steward-auto -v "$PWD/var-auto:/data" \
+            -e OPENAI_API_KEY=sk-not-a-real-key \
+            -e STEWARD_HA_URL=http://host.docker.internal:8123 \
+            -e STEWARD_HA_TOKEN=not-a-real-token \
+            -p 127.0.0.1:8791:8790 "$IMAGE"
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8791/healthz >/dev/null 2>&1 && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8791/healthz
+          echo
+          docker logs steward-auto 2>&1 | tail -20
+          test -f var-auto/steward.yaml
+          test -f var-auto/.env
+          grep -q '^STEWARD_LLM_PROVIDER=openai$' var-auto/.env
+          grep -q 'provider: openai' var-auto/hermes/profiles/arjun/config.yaml
+          test -f var-auto/hermes/profiles/arjun/SOUL.md
+          test -f var-auto/hermes/profiles/arjun/memories/MEMORY.md
+          test -f var-auto/hermes/profiles/arjun/memories/USER.md
+          test -f var-auto/hermes/skills/house/house-devices/SKILL.md
+          test -f var-auto/hermes/skills/media/personal-accounts/SKILL.md
+          test -f var-auto/hermes/skills/identity/who-is-here/SKILL.md
+          docker rm -f steward-auto
 
       - name: The daemon answers on the port compose publishes
         run: |

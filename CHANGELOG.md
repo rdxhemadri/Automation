@@ -4,6 +4,44 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [0.4.0] — 2026-12-04
+
+One command, no empty profile. The container sets itself up, and every profile
+it writes already knows the house, the tools and the rules.
+
+### Added
+
+* **Prebuilt Hermes context** — `steward init` now also writes
+  `<profile>/memories/MEMORY.md` and `USER.md`: the site, the daemon URL, the
+  tool list, the hard denies and the five links `steward doctor` checks, plus the
+  person's role, apps and account labels. Written only when missing, so what the
+  agent has learned is never erased by a re-run.
+* **Prebuilt skills** — three curated skills ship in the wheel
+  (`house-devices`, `personal-accounts`, `who-is-here`) and are installed into
+  every profile's `skills/`, so a fresh install knows *how* to work here before
+  its first turn instead of rediscovering it.
+* **Zero-touch container** — the image runs `steward init --yes` itself on the
+  first `steward run` when `/data/steward.yaml` is missing. Pull, run with a
+  volume and a model key; there is no second command.
+* `steward init --yes` detects the provider from whichever key is in the
+  environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) instead of defaulting
+  to Ollama, and accepts `STEWARD_HA_URL`/`STEWARD_HA_TOKEN` so a compose file
+  needs no renaming.
+* `docker-compose.yml` passes the common model keys and both hub spellings
+  through from a repo-root `.env`.
+
+### Fixed
+
+* The `Platforms` workflow cancelled a queued macOS job when a manual run and a
+  push overlapped: they are separate concurrency groups now.
+* A container with no config started with a daemon that could not chat; the
+  first run wrote nothing, and the next start failed. It bootstraps instead.
+
+### Changed
+
+* Docker CI proves the one-command path: boot with only a model key, then assert
+  the config, the token, the profile, its skills and its memory exist.
+
 ## [0.3.0] — 2026-12-03
 
 Operator completeness. The twelve ranked next steps are shipped as commands:

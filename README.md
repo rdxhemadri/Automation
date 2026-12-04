@@ -134,18 +134,40 @@ in order; do not skip step 1's "one clean chat" check.
 | 4 | Install Steward, describe your people, enrol | [SETUP-STEWARD.md](docs/SETUP-STEWARD.md) | `steward doctor` passes |
 | 5 | Run the full demo | [DEMO.md](docs/DEMO.md) | "open my YouTube" works |
 
+### The Docker path: one command
+
+Pull the image, run it with a volume and a model key. There is no second step:
+on first start the container writes `steward.yaml`, the daemon token, one Hermes
+profile per person, and the shipped skills and memory context, then serves the
+API on loopback.
+
 ```bash
-# the Docker path, in four lines, no Python on the host and no registry login
-git clone https://github.com/rdxhemadri/Automation.git && cd Automation
-mkdir -p var
-docker compose run --rm -it steward steward init   # builds steward:local on first use
-docker compose up -d && curl -s http://127.0.0.1:8790/healthz
+docker volume create steward-data
+docker run -d --name steward --restart unless-stopped \
+  -p 127.0.0.1:8790:8790 -v steward-data:/data \
+  -e OPENAI_API_KEY=sk-… \
+  ghcr.io/rdxhemadri/steward:latest
+curl -fsS http://127.0.0.1:8790/healthz     # {"ok":true}
+docker exec steward steward doctor         # PASS/FAIL for each link
 ```
 
-Once the package is public, the published image is one variable away:
-`STEWARD_IMAGE=ghcr.io/rdxhemadri/steward:latest docker compose up -d --pull always`.
-`scripts/publish_public.sh` flips the visibility and `scripts/check_registry.py`
-proves an anonymous pull works.
+No key? Use a local model instead of the cloud one — same command, one variable:
+`-e STEWARD_LLM_BASE_URL=http://host.docker.internal:11434/v1`. Add a hub with
+`-e STEWARD_HA_URL=http://host.docker.internal:8123 -e STEWARD_HA_TOKEN=…`; the
+hub is optional, everything else works without it. The UI is
+<http://127.0.0.1:8790/ui>.
+
+From a clone instead — no registry login, `docker compose` builds
+`steward:local` on first use:
+
+```bash
+git clone https://github.com/rdxhemadri/Automation.git && cd Automation
+cp .env.example .env      # put one model key in it, or leave it for Ollama
+docker compose up -d
+```
+
+`scripts/publish_public.sh` flips the GHCR package visibility and
+`scripts/check_registry.py` proves an anonymous pull works.
 
 The whole customer-facing configuration is one file (`steward.yaml`) plus one
 secret (`STEWARD_TOKEN`, generated for you). `steward init` writes the Hermes

@@ -133,6 +133,22 @@ _ENV_BY_PROVIDER: dict[str, str] = {
 }
 
 
+def detect_provider(environ: dict[str, str]) -> str:
+    """The provider whose key is already in the environment, or ``""``.
+
+    This is what makes a container start with nothing but `OPENAI_API_KEY` set:
+    `steward init --yes` picks the provider the buyer already paid for rather
+    than defaulting to Ollama and asking them to edit a file. Keys are checked
+    in menu order, so an explicit `STEWARD_LLM_PROVIDER` still wins (the caller
+    reads that first).
+    """
+    for key, spec in PROVIDERS.items():
+        wanted = spec.get("env")
+        if wanted and str(environ.get(wanted, "")).strip():
+            return key
+    return ""
+
+
 def provider_names() -> list[str]:
     """Provider keys in menu order (local options first)."""
     return list(PROVIDERS)

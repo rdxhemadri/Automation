@@ -45,15 +45,20 @@ case "${1:-}" in
     -*) set -- steward "$@" ;;
 esac
 
-# First run with no config: create the example and say what to do next, instead
-# of failing with "no steward.yaml found" from inside a container the user cannot
-# see the filesystem of.
-if [ "${1:-}" = "steward" ] && [ "${2:-}" = "run" ] && [ ! -f "$config" ]; then
-    if [ -f /app/steward.example.yaml ]; then
-        cp /app/steward.example.yaml "$config"
-        echo "steward: no config found, wrote an example to $config" >&2
-        echo "steward: edit it (or run 'docker compose run --rm steward steward init'), then restart" >&2
+# First run with no config. The whole install is meant to be one command:
+# pull the image, run it with a volume and a model key, and it works. So set
+# itself up here instead of failing with "no steward.yaml found" from inside a
+# container whose filesystem the buyer cannot see.
+if [ "${1:-} $2" = "steward run" ] || [ "${1:-} $2" = "steward ui" ]; then
+    if [ ! -f "$config" ]; then
+        echo "steward: first run - writing $config, profiles, skills and context" >&2
+        # `--yes` reads STEWARD_LLM_PROVIDER and any provider key from the
+        # environment, so a compose file with one key set needs no other step.
+        # A failure here is printed by init itself and the daemon then explains
+        # what is missing, so the logs stay readable instead of exiting silently.
+        steward init --yes || true
     fi
+    echo "steward: http://127.0.0.1:${STEWARD_PORT:-8790}  ui /ui  health /healthz" >&2
 fi
 
 exec "$@"

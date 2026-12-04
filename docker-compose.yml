@@ -38,6 +38,24 @@ services:
       HERMES_HOME: /data/hermes
       # Override anything from /data/.env here or in a repo-root .env.
       STEWARD_TOKEN: ${STEWARD_TOKEN:-}
+      # The one choice beyond the volume: a model. Put one of these keys in a
+      # repo-root .env and `docker compose up -d` sets itself up on first
+      # start - no separate `steward init` step. Local models need none of
+      # them: run Ollama on the host and set STEWARD_LLM_BASE_URL instead.
+      STEWARD_LLM_PROVIDER: ${STEWARD_LLM_PROVIDER:-}
+      STEWARD_LLM_MODEL: ${STEWARD_LLM_MODEL:-}
+      STEWARD_LLM_BASE_URL: ${STEWARD_LLM_BASE_URL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      NOUS_API_KEY: ${NOUS_API_KEY:-}
+      # The hub is optional; identity, the demo and the desktop tools work
+      # without it. Both spellings are accepted by `steward init`.
+      HA_URL: ${HA_URL:-}
+      HA_TOKEN: ${HA_TOKEN:-}
+      STEWARD_HA_URL: ${STEWARD_HA_URL:-}
+      STEWARD_HA_TOKEN: ${STEWARD_HA_TOKEN:-}
     ports:
       # Loopback only: the daemon holds the Home Assistant token and the
       # per-person profile tokens. Put a reverse proxy in front if you need it

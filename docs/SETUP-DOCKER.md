@@ -21,6 +21,67 @@ keep everything in containers and use a chat gateway instead of a desktop.
 
 ---
 
+## 0. The shortest path (one command)
+
+If you only read one section, read this one. Pull the image, run it with a
+volume and one model key, and the container does the rest on first start: it
+writes `steward.yaml`, generates the token, creates one Hermes profile per
+person, installs the shipped skills and seeds each profile's memory, then serves
+the API.
+
+```bash
+docker volume create steward-data
+docker run -d --name steward --restart unless-stopped \
+  -p 127.0.0.1:8790:8790 -v steward-data:/data \
+  -e OPENAI_API_KEY=sk-… \
+  ghcr.io/rdxhemadri/steward:latest
+```
+
+**Checkpoint** (a few seconds later):
+
+```bash
+curl -fsS http://127.0.0.1:8790/healthz          # {"ok":true}
+docker exec steward steward doctor               # PASS/FAIL per link
+docker exec steward ls /data/hermes/profiles     # arjun priya guest
+docker exec steward ls /data/hermes/skills        # house media identity
+```
+
+The three substitutions a buyer makes, and nothing else:
+
+| Instead of `OPENAI_API_KEY=sk-…` | Use |
+|---|---|
+| Anthropic | `-e ANTHROPIC_API_KEY=sk-ant-…` |
+| Gemini | `-e GEMINI_API_KEY=…` |
+| OpenRouter | `-e OPENROUTER_API_KEY=sk-or-…` |
+| Ollama on the host | `-e STEWARD_LLM_BASE_URL=http://host.docker.internal:11434/v1` (and `ollama pull qwen3:8b` first) |
+| a named provider or model | `-e STEWARD_LLM_PROVIDER=openrouter -e STEWARD_LLM_MODEL=anthropic/claude-sonnet-4.5` |
+
+Home Assistant is the optional fourth:
+
+```bash
+docker rm -f steward
+docker run -d --name steward --restart unless-stopped \
+  -p 127.0.0.1:8790:8790 -v steward-data:/data \
+  -e OPENAI_API_KEY=sk-… \
+  -e STEWARD_HA_URL=http://host.docker.internal:8123 \
+  -e STEWARD_HA_TOKEN=… \
+  ghcr.io/rdxhemadri/steward:latest
+```
+
+The example config ships with the demo household (`arjun`, `priya`, `guest`) so
+the demo and the docs match. Rename them on the volume — that is the only file
+a buyer edits:
+
+```bash
+docker exec steward sed -i 's/Rao Residence/Our House/' /data/steward.yaml
+docker restart steward
+```
+
+Everything below is the same install written out step by step, for when
+something does not behave or when you would rather build the image yourself.
+
+---
+
 ## 1. Get the image
 
 Clone the repository. `docker compose` builds `steward:local` from the checkout on
@@ -72,9 +133,19 @@ Docker Desktop on Windows and macOS does the mapping for you; skip that there.
 
 ## 3. First run: config and profiles
 
-`steward init` creates `steward.yaml` and `.env` inside the volume, generates the
-daemon token, and writes one Hermes profile per person. It is interactive the
-first time — `-it` is what lets it ask questions:
+`docker compose up -d` already did this on first start: the entrypoint runs
+`steward init --yes` when `/data/steward.yaml` is missing, so the daemon comes up
+configured. Check the logs if you want to see the lines it wrote:
+
+```bash
+docker compose up -d
+docker compose logs steward | head -30
+docker compose ps          # (healthy)
+```
+
+To run it by hand instead — for example to answer the questions yourself, or to
+change the model after the fact — it is one command, and `-it` is what lets it
+ask:
 
 ```bash
 docker compose run --rm -it steward steward init

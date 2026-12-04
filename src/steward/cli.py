@@ -25,7 +25,7 @@ from typing import ClassVar
 from steward import __version__, db
 from steward.actions import ActionExecutor
 from steward.config import Config, ConfigError, load_config
-from steward.hermes.models import PROVIDERS, check_model, read_env_file
+from steward.hermes.models import PROVIDERS, check_model, detect_provider, read_env_file
 from steward.identity.service import IdentityService
 from steward.models import Signal, SignalKind
 
@@ -177,6 +177,9 @@ def cmd_init(args: argparse.Namespace) -> int:
     if not env.get("STEWARD_TOKEN") or env["STEWARD_TOKEN"] in ("change-me", ""):
         updates["STEWARD_TOKEN"] = secrets.token_urlsafe(32)
     updates.setdefault("STEWARD_DB", env.get("STEWARD_DB") or "./var/steward.db")
+    updates.setdefault(
+        "STEWARD_URL", env.get("STEWARD_URL") or "http://127.0.0.1:8790"
+    )
 
     # --- model ------------------------------------------------------------
     # Local first: it is the only option that keeps the household's data on the
@@ -185,6 +188,14 @@ def cmd_init(args: argparse.Namespace) -> int:
     provider = args.llm or env.get("STEWARD_LLM_PROVIDER", "")
     model = args.model or env.get("STEWARD_LLM_MODEL", "")
     base_url = args.base_url or env.get("STEWARD_LLM_BASE_URL", "")
+    if not provider:
+        # A container starts with one variable set and nothing else. Use the
+        # provider whose key is there instead of defaulting to a local model the
+        # buyer does not have; `--yes` without any key still means Ollama.
+        detected = detect_provider({**os.environ, **env})
+        if detected:
+            provider = detected
+            _say(f"  model: {PROVIDERS[detected]['label']} (key found in the environment)")
     if interactive and not provider:
         _say("\nWhich model should the agent use?")
         _say("  local = private, free after setup, wants 8 GB+ VRAM or Apple silicon")
@@ -219,8 +230,16 @@ def cmd_init(args: argparse.Namespace) -> int:
     updates["STEWARD_LLM_BASE_URL"] = base_url or ""
 
     # --- hub --------------------------------------------------------------
-    ha_url = args.ha_url or env.get("HA_URL", "")
-    ha_token = args.ha_token or ""
+    # `STEWARD_HA_URL` matches the `STEWARD_*` prefix the container uses for
+    # everything else, so a compose file needs no rename to talk to a hub.
+    ha_url = (
+        args.ha_url or env.get("HA_URL", "") or os.environ.get("STEWARD_HA_URL", "")
+    )
+    ha_token = (
+        args.ha_token
+        or env.get("HA_TOKEN", "")
+        or os.environ.get("STEWARD_HA_TOKEN", "")
+    )
     if interactive and not ha_url:
         _say("\nHome Assistant (press Enter to skip and configure later)")
         ha_url = _ask("  URL", "http://homeassistant.local:8123")
@@ -258,6 +277,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             _say(f"  {line}")
 
     # --- done -------------------------------------------------------------
+    _say(f"  people and scenes live in {config_path} - edit and restart to change them")
     _say("\nNext:")
     if spec["local"]:
         _say(f"  * local server: {spec['hint']}")
@@ -413,7 +433,15 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     checks.append(("STEWARD_TOKEN set", bool(token), "from env or .env"))
 
     hermes = shutil.which("hermes")
-    checks.append(("hermes on PATH", bool(hermes), hermes or "install Hermes Agent first"))
+    if hermes:
+        hint = hermes
+    elif Path("/.dockerenv").exists() or Path("/run/.containerenv").exists():
+        # The image is the control plane, not the agent loop. Say which of the
+        # two supported ways to add Hermes is one command away from here.
+        hint = "install Hermes on the desk that uses it, or `docker compose --profile hermes up -d`"
+    else:
+        hint = "install Hermes Agent first"
+    checks.append(("hermes on PATH", bool(hermes), hint))
 
     from steward.hermes.profiles import hermes_home
 

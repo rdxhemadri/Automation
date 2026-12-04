@@ -26,7 +26,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: platforms-${{ github.ref }}
+  # A manual run and a push are different questions, and a queued macOS leg is
+  # expensive to lose: keep them in separate groups so starting one never
+  # cancels the other's macOS job. Two pushes to main still collapse into the
+  # newest, which is the behaviour worth keeping.
+  group: platforms-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
