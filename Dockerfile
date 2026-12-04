@@ -25,7 +25,7 @@ RUN pip wheel --wheel-dir /wheels .
 # -------------------------------------------------------------- runtime ----
 FROM python:${PYTHON_VERSION}-slim AS runtime
 
-ARG STEWARD_VERSION=0.5.0
+ARG STEWARD_VERSION=0.5.1
 ARG VCS_REF=unknown
 ARG BUILD_DATE=unknown
 
@@ -35,7 +35,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     STEWARD_CONFIG=/data/steward.yaml \
     STEWARD_DB=/data/var/steward.db \
     HERMES_HOME=/data/hermes \
-    XDG_CACHE_HOME=/data/cache
+    XDG_CACHE_HOME=/data/cache \
+    STEWARD_MCP_TRANSPORT=http
 
 # gosu drops from root to the steward uid after the entrypoint has fixed
 # ownership of a bind-mounted volume. Nothing else is needed at runtime.

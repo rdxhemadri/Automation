@@ -38,6 +38,7 @@ from steward import __version__, db, ledger, provenance
 from steward.actions import ActionExecutor
 from steward.config import Config, load_config
 from steward.identity.service import IdentityService
+from steward.mcp import http as mcp_http
 from steward.models import Signal, SignalKind
 
 UI_FILE = Path(__file__).resolve().parent / "ui" / "index.html"
@@ -121,6 +122,9 @@ def create_app(config: Config | None = None, db_path: str | None = None) -> Fast
     service = IdentityService(cfg, conn)
     observe_only = os.environ.get("STEWARD_SHADOW") == "1"
     executor = ActionExecutor(cfg, service, conn, observe_only=observe_only)
+    # The same three servers Hermes starts over stdio, served over HTTP for an
+    # agent container that has no Steward interpreter of its own.
+    transport = mcp_http.build()
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -134,13 +138,16 @@ def create_app(config: Config | None = None, db_path: str | None = None) -> Fast
         )
         db.audit(conn, person=None, action="daemon.start", risk="low",
                  outcome="ok", detail={"version": __version__})
-        yield
+        async with transport.lifespan():
+            yield
 
     app = FastAPI(title="Steward", version=__version__, lifespan=lifespan)
     app.state.config = cfg
     app.state.conn = conn
     app.state.service = service
     app.state.executor = executor
+    app.state.mcp_http = transport
+    transport.mount(app)
 
     @app.get("/healthz")
     def healthz() -> dict:

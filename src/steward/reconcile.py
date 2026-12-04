@@ -35,6 +35,7 @@ from steward.hermes.profiles import (
     profile_dir,
     soul_markdown,
     sync_all,
+    transport_mismatch,
 )
 
 
@@ -76,7 +77,8 @@ def plan(config, *, home: Path | None = None, env: dict[str, str] | None = None)
     env = dict(env if env is not None else read_env_file(Path.cwd() / ".env"))
     drifts: list[Drift] = []
 
-    expected_mcp = set(mcp_servers_block(config))
+    expected_block = mcp_servers_block(config)
+    expected_mcp = set(expected_block)
     expected_profiles = {person.profile for person in config.people.values()}
 
     # -- default profile (plain `hermes chat`) -----------------------------
@@ -89,6 +91,13 @@ def plan(config, *, home: Path | None = None, env: dict[str, str] | None = None)
             Drift("default-profile", "default",
                   f"missing mcp server(s): {', '.join(sorted(missing_default))}", True)
         )
+    else:
+        stale = transport_mismatch(default_config.get("mcp_servers") or {}, expected_block)
+        if stale:
+            drifts.append(
+                Drift("default-profile", "default",
+                      f"mcp server(s) on the other transport: {', '.join(stale)}", True)
+            )
 
     # -- one profile per person --------------------------------------------
     for person in config.people.values():
@@ -106,6 +115,16 @@ def plan(config, *, home: Path | None = None, env: dict[str, str] | None = None)
                     Drift("profile", person.profile,
                           f"missing mcp server(s): {', '.join(sorted(missing))}", True)
                 )
+            else:
+                stale = transport_mismatch(
+                    data.get("mcp_servers") or {}, expected_block
+                )
+                if stale:
+                    drifts.append(
+                        Drift("profile", person.profile,
+                              f"mcp server(s) on the other transport: {', '.join(stale)}",
+                              True)
+                    )
             soul = target / "SOUL.md"
             expected_soul = soul_markdown(person, config)
             if not soul.exists():

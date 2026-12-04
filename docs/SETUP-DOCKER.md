@@ -33,11 +33,42 @@ curl -fsSL https://raw.githubusercontent.com/rdxhemadri/Automation/main/scripts/
   | OPENAI_API_KEY=sk-… bash
 ```
 
+**Command 1 is the install** (that line) and **command 2 is the conversation**:
+
+```bash
+docker exec -it steward-hermes /opt/hermes/.venv/bin/hermes chat
+```
+
 On first start Steward writes `steward.yaml`, generates the token, creates one
 Hermes profile per person, installs the shipped skills, seeds each profile's
 memory and copies the plugin. The Hermes container then starts on the same
 volume, so it already has those profiles, skills, memory, plugin and the three
 MCP servers — no second setup step and no second `steward init`.
+
+**How the two halves are actually wired.** This is the part that is easy to get
+wrong, so it is worth one paragraph:
+
+* The agent container has **no Steward package** in it (it is the Hermes image),
+  so a stdio MCP entry like `python -m steward.mcp.identity` cannot start there.
+  The daemon therefore serves the same three servers over **Streamable HTTP** at
+  `http://127.0.0.1:8790/mcp/identity/`, `/mcp/home/` and `/mcp/desktop/`, and
+  every profile points at those URLs with the profile's `STEWARD_TOKEN` instead
+  of at a command. That is what `STEWARD_MCP_TRANSPORT=http` (set in the image
+  and in compose) switches, and `steward doctor` prints as `3 servers over http`.
+* The agent container **shares Steward's network namespace**
+  (`network_mode: service:steward`), so `127.0.0.1:8790` inside the agent is
+  Steward, and the profiles' own loopback URLs need no edit.
+* A model key in front of `bash` reaches the agent through its environment; a
+  local Ollama on the host is reached through `host.docker.internal` because the
+  install defaults `STEWARD_LLM_BASE_URL` to it — `127.0.0.1:11434` inside a
+  container would be the container itself.
+* With **no chat token** the agent runs but has nowhere to talk. Put
+  `TELEGRAM_BOT_TOKEN=…` (or `DISCORD_BOT_TOKEN`, `SLACK_BOT_TOKEN`) in front of
+  `bash`, or use the terminal: `docker exec -it steward-hermes … hermes chat`.
+
+The script ends by asking the endpoint a real MCP question with the real token,
+so "it installed" means "the agent can reach Steward's tools" — not merely that
+the control plane became healthy.
 
 The one substitution is the model, and the local option needs no key at all:
 
@@ -62,6 +93,10 @@ docker exec steward ls /data/hermes/profiles     # arjun priya guest
 docker exec steward ls /data/hermes/skills       # house media identity
 docker logs --tail 20 steward-hermes
 ```
+
+`steward doctor` must print `[PASS] mcp wired  3 servers over http`; the
+`model endpoint` line is the only one that is allowed to fail at this point
+(it needs Ollama running, or a key for a local endpoint).
 
 Two containers are now up: `steward` (identity daemon, MCP servers, CLI) and
 `steward-hermes` (the agent harness). They share one volume, and that volume is
@@ -235,7 +270,7 @@ hermes chat
 
 **With Hermes in a container as well** — the `hermes` service in
 `docker-compose.yml`, which runs as `steward-hermes` on Steward's volume and
-network namespace, so the loopback URL in every profile is correct there too:
+network namespace, so the loopback URLs in every profile are correct there too:
 
 ```bash
 docker compose up -d
@@ -249,6 +284,10 @@ Discord, Slack) by putting one bot token in a repo-root `.env`;
 `var/hermes/.env`, written by `steward init`, and the model key is passed
 through from the environment. A local model on the host is reached through
 `OLLAMA_HOST`.
+
+These profiles use the HTTP MCP endpoint (`STEWARD_MCP_TRANSPORT=http`), not a
+stdio command, because the Hermes image has no Steward package. `steward doctor`
+says `3 servers over http` when that is right.
 
 **Try it without any hardware or key:**
 

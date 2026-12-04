@@ -41,8 +41,12 @@ ha_url="${STEWARD_HA_URL:-${HA_URL:-}}"
 ha_token="${STEWARD_HA_TOKEN:-${HA_TOKEN:-}}"
 provider="${STEWARD_LLM_PROVIDER:-}"
 model="${STEWARD_LLM_MODEL:-}"
-base_url="${STEWARD_LLM_BASE_URL:-}"
 ollama="${OLLAMA_HOST:-http://host.docker.internal:11434}"
+# A local model lives on the host, not in either container: `127.0.0.1:11434`
+# inside the agent is the agent itself. Default the endpoint to the host, which
+# is what makes the no-key path work out of the box; a cloud key ignores it.
+base_url="${STEWARD_LLM_BASE_URL:-$ollama/v1}"
+chat_token="${TELEGRAM_BOT_TOKEN:-${DISCORD_BOT_TOKEN:-${SLACK_BOT_TOKEN:-}}}"
 
 usage() {
     cat <<'TEXT'
@@ -131,6 +135,10 @@ add_env STEWARD_GID "$gid"
 add_env STEWARD_LLM_PROVIDER "$provider"
 add_env STEWARD_LLM_MODEL "$model"
 add_env STEWARD_LLM_BASE_URL "$base_url"
+# MCP over HTTP: the agent container has no Steward package, so the profile's
+# stdio command cannot start there. The daemon serves the same three servers on
+# /mcp/<name>/ and the profile points at that URL with the token instead.
+add_env STEWARD_MCP_TRANSPORT "${STEWARD_MCP_TRANSPORT:-http}"
 add_env HA_URL "$ha_url"
 add_env HA_TOKEN "$ha_token"
 add_env STEWARD_HA_URL "$ha_url"
@@ -174,6 +182,67 @@ case "$status" in
         ;;
 esac
 
+# The agent's half of the wiring: the same three servers over HTTP, with the
+# token the profiles carry. This is the check that used to pass while the agent
+# had 0 tools, because nothing ever asked the endpoint a question. It runs inside
+# the Steward container, so the token is read from /data/.env and never printed.
+if ! docker exec -i "$name" python - <<'PY'
+import json
+import urllib.error
+import urllib.request
+
+token = ""
+try:
+    with open("/data/.env", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("STEWARD_TOKEN="):
+                token = line.split("=", 1)[1].strip()
+except OSError:
+    pass
+
+url = "http://127.0.0.1:8790/mcp/identity/"
+body = json.dumps({
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "installer", "version": "1"},
+    },
+}).encode()
+headers = {
+    "Content-Type": "application/json",
+    "Accept": "application/json, text/event-stream",
+}
+
+try:
+    urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers), timeout=5)
+except urllib.error.HTTPError as exc:
+    if exc.code != 401:
+        raise SystemExit(f"  FAIL  {url} answered HTTP {exc.code}, not 401")
+except Exception as exc:  # noqa: BLE001
+    raise SystemExit(f"  FAIL  {url} unreachable: {exc}")
+else:
+    raise SystemExit(f"  FAIL  {url} answered without a token")
+
+request = urllib.request.Request(
+    url, data=body, headers={**headers, "Authorization": f"Bearer {token}"}
+)
+try:
+    with urllib.request.urlopen(request, timeout=10) as response:
+        text = response.read().decode("utf-8", "replace")
+except Exception as exc:  # noqa: BLE001
+    raise SystemExit(f"  FAIL  {url} with the token: {exc}")
+if "serverInfo" not in text:
+    raise SystemExit(f"  FAIL  {url} answered no MCP handshake: {text[:200]}")
+print("  PASS  Steward serves the agent's tools over HTTP")
+PY
+then
+    echo "  the tool endpoint did not answer; the containers are left in place" >&2
+    exit 1
+fi
+
 if [ "$with_hermes" != "0" ]; then
     if pull "$hermes_image"; then
         # Each profile's own MCP URL is http://127.0.0.1:8790. Sharing this
@@ -208,6 +277,14 @@ if [ "$with_hermes" != "0" ]; then
         hstatus=$(docker inspect -f '{{.State.Status}}' "$hermes_name" 2>/dev/null || echo missing)
         if [ "$hstatus" = "running" ]; then
             echo "  $hermes_name is running (the agent, on the same volume)"
+            if [ -z "$chat_token" ]; then
+                # `gateway run` with no bot token has nowhere to talk. Say so,
+                # and give the one command that does have a channel.
+                echo "  no chat token: the agent runs, but has no channel yet."
+                echo "    re-run with TELEGRAM_BOT_TOKEN=… (or DISCORD_BOT_TOKEN,"
+                echo "    SLACK_BOT_TOKEN) in front of bash, or use the terminal:"
+                echo "    docker exec -it $hermes_name /opt/hermes/.venv/bin/hermes chat"
+            fi
         else
             echo "  $hermes_name is $hstatus; its logs:" >&2
             docker logs --tail 30 "$hermes_name" >&2 || true
@@ -224,12 +301,19 @@ if [ "$with_hermes" != "0" ]; then
 fi
 echo "Data     volume $volume (steward.yaml, .env, var/steward.db, hermes/)"
 echo
-echo "Next:"
+echo "Both halves are installed and wired: Steward's tools are on /mcp/ and"
+echo "every Hermes profile already carries the token that reaches them."
+echo
+echo "Next (one command to talk to it):"
+echo "  docker exec -it $hermes_name /opt/hermes/.venv/bin/hermes chat"
+if [ "$with_hermes" = "0" ]; then
+    echo "  (the agent was skipped: drop --no-hermes to add it)"
+fi
+echo
+echo "Check it:"
 echo "  docker exec $name steward doctor"
 echo "  docker exec $name steward demo"
-if [ "$with_hermes" != "0" ]; then
-    echo "  docker exec -it $hermes_name /opt/hermes/.venv/bin/hermes chat"
-fi
+echo "  docker logs -f $hermes_name"
 echo
 names="$name"
 if [ "$with_hermes" != "0" ]; then

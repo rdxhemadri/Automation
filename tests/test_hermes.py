@@ -24,6 +24,43 @@ def test_mcp_block_covers_all_servers(config):
         assert entry["enabled"] is True
 
 
+def test_http_transport_points_at_the_daemon(config, monkeypatch):
+    """A container install has no Steward package, so a command cannot work."""
+    monkeypatch.setenv("STEWARD_MCP_TRANSPORT", "http")
+    monkeypatch.setenv("STEWARD_URL", "http://127.0.0.1:8790")
+
+    block = mcp_servers_block(config)
+    assert set(block) == set(STEWARD_MODULES)
+    assert block["steward-identity"]["url"] == "http://127.0.0.1:8790/mcp/identity/"
+    for entry in block.values():
+        assert "command" not in entry
+        assert entry["headers"]["Authorization"] == "Bearer ${STEWARD_TOKEN}"
+        assert entry["enabled"] is True
+    # The same second lock exists in both transports.
+    assert block["steward-home"]["tools"] == {"exclude": ["unlock", "disarm"]}
+
+
+def test_stdio_remains_the_default(config, monkeypatch):
+    monkeypatch.delenv("STEWARD_MCP_TRANSPORT", raising=False)
+    block = mcp_servers_block(config)
+    assert all("command" in entry and "url" not in entry for entry in block.values())
+
+
+def test_switching_transport_replaces_the_entry(config, tmp_path, monkeypatch):
+    """A profile written for stdio must not keep both ways to reach a server."""
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+    sync_all(config, provider="openai", model="gpt-4o-mini",
+              env={"STEWARD_TOKEN": "t"})
+    monkeypatch.setenv("STEWARD_MCP_TRANSPORT", "http")
+    sync_all(config, provider="openai", model="gpt-4o-mini",
+              env={"STEWARD_TOKEN": "t"})
+
+    data = yaml.safe_load((profile_dir("arjun") / "config.yaml").read_text(encoding="utf-8"))
+    entry = data["mcp_servers"]["steward-identity"]
+    assert entry["url"].endswith("/mcp/identity/")
+    assert "command" not in entry
+
+
 def test_mcp_server_modules_exist():
     import importlib
 

@@ -113,6 +113,45 @@ Tool inventory:
 | `steward-home` | `home_status`, `set_device`, `run_scene`, `who_is_home` |
 | `steward-desktop` | `open_service_as`, `open_url_as`, `open_app`, `list_accounts`, `focus_window` |
 
+### The same servers over HTTP (a container, or another machine)
+
+A stdio entry needs a Steward interpreter where Hermes runs. The
+`nousresearch/hermes-agent` container has none, so `python -m
+steward.mcp.identity` cannot start there. The daemon serves the same three
+servers over Streamable HTTP instead, and `steward init` writes *that* form when
+`STEWARD_MCP_TRANSPORT=http` (the image and `docker-compose.yml` set it; a host
+install leaves it unset and keeps stdio):
+
+```yaml
+mcp_servers:
+  steward-identity:
+    url: http://127.0.0.1:8790/mcp/identity/
+    headers:
+      Authorization: "Bearer ${STEWARD_TOKEN}"
+    timeout: 90
+    enabled: true
+  steward-home:
+    url: http://127.0.0.1:8790/mcp/home/
+    headers: { Authorization: "Bearer ${STEWARD_TOKEN}" }
+    tools: { exclude: [unlock, disarm] }
+  steward-desktop:
+    url: http://127.0.0.1:8790/mcp/desktop/
+    headers: { Authorization: "Bearer ${STEWARD_TOKEN}" }
+```
+
+* `${STEWARD_TOKEN}` resolves from that profile's `.env`, the same file
+  `steward init` already writes. The endpoint refuses a request without it
+  (`401`) exactly as `/v1/*` does.
+* `127.0.0.1` is right inside the `steward-hermes` container because it shares
+  Steward's network namespace. From another machine, set
+  `STEWARD_MCP_URL=http://<host>:<port>` before `steward init`.
+* Switching between the two forms is one command: `steward apply` reports a
+  profile that still has the other transport, and `steward init` (or `steward
+  apply --apply`) rewrites the block. `steward doctor` says `3 servers over
+  http` or `3 stdio servers`, so there is one line to check.
+* A host-side check that needs no agent: `curl -s -o /dev/null -w '%{http_code}\n' \
+  -X POST http://127.0.0.1:8790/mcp/identity/` must print `401`.
+
 ---
 
 ## 4. Native plugin
@@ -225,6 +264,8 @@ person's private chat, and still requires room evidence for physical actions.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `MCP: … 0 tools, 3 failed` | wrong interpreter in `command` | `steward hermes-config`, use the venv python |
+| `MCP: … 0 tools, 3 failed` in the container | profiles use stdio, but the Hermes image has no Steward | set `STEWARD_MCP_TRANSPORT=http` and re-run `steward init` (the one-command install does this for you) |
+| `cannot reach Steward` on every call, from the container | Steward is not on `127.0.0.1` from there | use `network_mode: service:steward`, or `STEWARD_MCP_URL` |
 | Tools exist but every call returns "cannot reach Steward" | daemon not running, or token mismatch | `steward run`; compare `.env` tokens |
 | Plugin tools missing | plugin not enabled for that profile | `hermes plugins enable steward` |
 | Agent ignores `who_is_here` | `SOUL.md` overwritten by a skill/import | re-run `steward init` |

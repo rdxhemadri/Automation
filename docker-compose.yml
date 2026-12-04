@@ -41,6 +41,10 @@ services:
       STEWARD_CONFIG: /data/steward.yaml
       STEWARD_DB: /data/var/steward.db
       HERMES_HOME: /data/hermes
+      # `steward init` writes the MCP servers as an HTTP endpoint the agent
+      # reaches, not as a command it has to be able to start: the Hermes image
+      # has no Steward package, so `python -m steward.mcp.*` fails there.
+      STEWARD_MCP_TRANSPORT: ${STEWARD_MCP_TRANSPORT:-http}
       # Override anything from /data/.env here or in a repo-root .env.
       STEWARD_TOKEN: ${STEWARD_TOKEN:-}
       # The one choice beyond the volume: a model. Put one of these keys in a

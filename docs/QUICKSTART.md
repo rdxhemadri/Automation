@@ -145,9 +145,18 @@ docker exec steward steward doctor
 
 It starts two containers on one volume: Steward and the Hermes agent. Steward
 writes `steward.yaml`, the token, the Hermes profiles, their skills and memory
-on first start; the Hermes container starts with all of it. The API is
+on first start; the Hermes container starts with all of it, and the profiles
+reach Steward's tools over HTTP (`/mcp/<server>/`), which is the only form that
+works in that image. The script checks that endpoint with the real token before
+it prints anything, so a green run means the agent has tools. The API is
 `127.0.0.1:8790`, the UI is `/ui`, same as Option B. No key: `ollama pull
 qwen3:8b` on the host. No clone and no registry login: the image is public.
+Then talk to it — command 2:
+
+```bash
+docker exec -it steward-hermes /opt/hermes/.venv/bin/hermes chat
+```
+
 Full guide: [SETUP-DOCKER.md](SETUP-DOCKER.md).
 
 **Option B — Python venv.**

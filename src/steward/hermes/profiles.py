@@ -49,6 +49,16 @@ STEWARD_MODULES = {
     "steward-home": "steward.mcp.home",
     "steward-desktop": "steward.mcp.desktop",
 }
+#: The same three servers, mounted by the daemon for an agent container.
+STEWARD_HTTP_PATHS = {
+    "steward-identity": "identity",
+    "steward-home": "home",
+    "steward-desktop": "desktop",
+}
+#: ``stdio`` starts a Steward interpreter per server; ``http`` connects to the
+#: daemon's endpoint. A container install needs the second: the Hermes image has
+#: no Steward package, so `python -m steward.mcp.identity` cannot start there.
+MCP_TRANSPORT_ENV = "STEWARD_MCP_TRANSPORT"
 
 
 def hermes_home() -> Path:
@@ -59,23 +69,63 @@ def profile_dir(profile: str) -> Path:
     return hermes_home() / "profiles" / profile
 
 
-def mcp_servers_block(config: Config, daemon_url: str | None = None) -> dict[str, Any]:
+def mcp_transport() -> str:
+    """``stdio`` (the default) or ``http``, from the environment."""
+    value = os.environ.get(MCP_TRANSPORT_ENV, "").strip().lower()
+    return value if value in ("stdio", "http") else "stdio"
+
+
+def transport_mismatch(servers: dict[str, Any], expected: dict[str, Any]) -> list[str]:
+    """Servers registered the other way (stdio vs http) than this install needs.
+
+    `steward apply` uses this: a profile written before the switch still has
+    a stdio command, which cannot start in the agent container.
+    """
+    stale: list[str] = []
+    for name, wanted in expected.items():
+        current = servers.get(name)
+        if not isinstance(current, dict):
+            continue
+        if bool(wanted.get("url")) != bool(current.get("url")):
+            stale.append(name)
+    return sorted(stale)
+
+
+def mcp_servers_block(config: Config, daemon_url: str | None = None,
+                       transport: str | None = None) -> dict[str, Any]:
     """The exact ``mcp_servers`` mapping Hermes expects.
 
     ``env`` is filtered by Hermes for stdio servers, so the token must be
     listed explicitly. ``tools.exclude`` keeps Steward's own dangerous verbs out
     of reach even if a future version adds them.
+
+    With ``transport="http"`` the block points at the daemon's endpoint
+    (``/mcp/<server>/``) instead of launching an interpreter. That is what a
+    container install needs: the Hermes image has no Steward package, so a stdio
+    command there fails to start and the agent has no tools. Hermes resolves
+    ``${STEWARD_TOKEN}`` in ``headers`` from the profile's ``.env``.
     """
-    url = daemon_url or os.environ.get("STEWARD_URL", "http://127.0.0.1:8790")
+    url = (daemon_url or os.environ.get("STEWARD_URL") or "http://127.0.0.1:8790")
+    mode = transport or mcp_transport()
     block: dict[str, Any] = {}
-    for name, module in STEWARD_MODULES.items():
-        block[name] = {
-            "command": sys.executable,
-            "args": ["-m", module],
-            "env": {"STEWARD_URL": url, "STEWARD_TOKEN": "${STEWARD_TOKEN}"},
-            "timeout": 90,
-            "enabled": True,
-        }
+    if mode == "http":
+        base = (os.environ.get("STEWARD_MCP_URL") or url).rstrip("/")
+        for name, path in STEWARD_HTTP_PATHS.items():
+            block[name] = {
+                "url": f"{base}/mcp/{path}/",
+                "headers": {"Authorization": "Bearer ${STEWARD_TOKEN}"},
+                "timeout": 90,
+                "enabled": True,
+            }
+    else:
+        for name, module in STEWARD_MODULES.items():
+            block[name] = {
+                "command": sys.executable,
+                "args": ["-m", module],
+                "env": {"STEWARD_URL": url, "STEWARD_TOKEN": "${STEWARD_TOKEN}"},
+                "timeout": 90,
+                "enabled": True,
+            }
     block["steward-identity"]["tools"] = {"exclude": []}
     block["steward-home"]["tools"] = {"exclude": ["unlock", "disarm"]}
     return block
@@ -368,7 +418,11 @@ def sync_all(config: Config, *, provider: str = "", model: str = "",
     """
     env = dict(env or {})
     env.setdefault("STEWARD_TOKEN", "")
-    mcp = mcp_servers_block(config)
+    # The transport is part of the install, not of a person: read it from the
+    # same `.env` the container passes, so `steward init` and `steward apply`
+    # write the same block a previous run wrote.
+    mode = str(env.get(MCP_TRANSPORT_ENV) or "").strip().lower()
+    mcp = mcp_servers_block(config, transport=mode if mode in ("stdio", "http") else None)
     model_block: dict[str, Any] = (
         model_config(provider, model, base_url, context_length) if provider else {}
     )

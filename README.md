@@ -141,7 +141,12 @@ That one line pulls the image, creates the volume and starts both containers:
 Steward (identity, MCP servers, CLI) and the Hermes agent. On first start
 Steward writes `steward.yaml`, the daemon token, one Hermes profile per person,
 the shipped skills and memory context, and the plugin; the Hermes container then
-starts on the same volume with all of it already in place.
+starts on the same volume with all of it already in place. The profiles reach
+Steward's tools over HTTP (the Hermes image has no Steward package, so a stdio
+command cannot start there), and the script ends by asking that endpoint a real
+MCP question — `steward doctor` prints `3 servers over http`. The second
+command is the conversation: `docker exec -it steward-hermes /opt/hermes/.venv/bin/hermes chat`
+(or a bot token, for a gateway).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/rdxhemadri/Automation/main/scripts/install_container.sh \

@@ -185,9 +185,25 @@ def cmd_init(args: argparse.Namespace) -> int:
     # Local first: it is the only option that keeps the household's data on the
     # machine and needs no account. Cloud is two keystrokes away if there is no
     # GPU. Both end up as the same `model:` block in every Hermes profile.
-    provider = args.llm or env.get("STEWARD_LLM_PROVIDER", "")
-    model = args.model or env.get("STEWARD_LLM_MODEL", "")
-    base_url = args.base_url or env.get("STEWARD_LLM_BASE_URL", "")
+    # A container passes these in its environment (compose, the one-command
+    # script), not in `.env`: the first start is what writes `.env`. Read the
+    # process environment too, or a compose file's STEWARD_LLM_PROVIDER would be
+    # ignored and every profile would quietly move to the Ollama default.
+    provider = (
+        args.llm
+        or env.get("STEWARD_LLM_PROVIDER")
+        or os.environ.get("STEWARD_LLM_PROVIDER", "")
+    )
+    model = (
+        args.model
+        or env.get("STEWARD_LLM_MODEL")
+        or os.environ.get("STEWARD_LLM_MODEL", "")
+    )
+    base_url = (
+        args.base_url
+        or env.get("STEWARD_LLM_BASE_URL")
+        or os.environ.get("STEWARD_LLM_BASE_URL", "")
+    )
     if not provider:
         # A container starts with one variable set and nothing else. Use the
         # provider whose key is there instead of defaulting to a local model the
@@ -462,13 +478,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         except Exception:  # noqa: BLE001 - a broken YAML is itself the finding
             servers = {}
     missing = [name for name in ("steward-identity", "steward-home", "steward-desktop") if name not in servers]
-    checks.append((
-        "mcp wired",
-        cfg_file.exists() and not missing,
-        "3 stdio servers" if not missing and cfg_file.exists() else (
-            f"missing {', '.join(missing)} - run `steward init`" if cfg_file.exists() else "no ~/.hermes/config.yaml yet"
-        ),
-    ))
+    over_http = any(isinstance(entry, dict) and entry.get("url") for entry in servers.values())
+    if not missing and cfg_file.exists():
+        detail = "3 servers over http" if over_http else "3 stdio servers"
+    elif cfg_file.exists():
+        detail = f"missing {', '.join(missing)} - run `steward init`"
+    else:
+        detail = "no ~/.hermes/config.yaml yet"
+    checks.append(("mcp wired", cfg_file.exists() and not missing, detail))
 
     if config:
         for person in config.people.values():

@@ -4,6 +4,54 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [0.5.1] — 2026-12-04
+
+The one command installed both halves, but only one of them worked: the agent
+started with three failed MCP servers and no tools. It now has the tools, the
+model and a working local endpoint on the same volume.
+
+### Fixed
+
+* **The agent container had no Steward tools.** Every profile pointed Hermes at
+  `python -m steward.mcp.identity`, and the `nousresearch/hermes-agent` image
+  has no Steward package — so the servers failed to start and the household
+  agent answered with no tools at all. The daemon now serves the same three
+  servers over Streamable HTTP at `/mcp/identity/`, `/mcp/home/` and
+  `/mcp/desktop/` (bearer-token checked, same token as `/v1/*`), and
+  `STEWARD_MCP_TRANSPORT=http` — set by the image and by compose — makes
+  `steward init` write those URLs into every profile instead of a command.
+  Host installs keep stdio; nothing changes for them. `steward doctor` says
+  `3 servers over http` or `3 stdio servers`.
+* **`steward init` ignored `STEWARD_LLM_PROVIDER`/`MODEL` from a container.**
+  It read only `.env`, which is the file the first start is about to write, so a
+  compose file that named a provider silently got the Ollama default. The
+  process environment is read too.
+* **The local-model path pointed inside the agent container.** `steward init`
+  wrote `http://127.0.0.1:11434/v1`, which in `steward-hermes` is the agent
+  itself. The one-command install now defaults `STEWARD_LLM_BASE_URL` to the
+  host (`host.docker.internal:11434/v1`); a cloud key ignores it.
+* **`steward apply` reported no drift after a transport switch.** It compares
+  server names, so a profile still holding the stdio form looked healthy. It now
+  reports and repairs `mcp server(s) on the other transport`.
+
+### Added
+
+* The one-command install asks the MCP endpoint a real `initialize` request with
+  the real token after the containers start, and fails loudly if it is not
+  answered — the check that was missing while the agent had 0 tools.
+* It also says so when no chat token is set: `gateway run` has no channel then,
+  and the terminal command is the one that does.
+* `STEWARD_MCP_TRANSPORT` is documented in `.env.example`, and the Docker path's
+  two commands (install, then chat) are written out in README, QUICKSTART and
+  SETUP-DOCKER.
+
+### Tests
+
+245 tests. New: the HTTP endpoint refuses a request without the token, all three
+servers answer the MCP handshake on a real socket, `tools/list` returns
+`who_is_here`, and the generated block switches transport without keeping two
+ways to reach one server.
+
 ## [0.5.0] — 2026-12-04
 
 One command now installs both halves: the control plane *and* the Hermes agent,
