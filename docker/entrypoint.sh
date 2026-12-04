@@ -49,7 +49,7 @@ esac
 # pull the image, run it with a volume and a model key, and it works. So set
 # itself up here instead of failing with "no steward.yaml found" from inside a
 # container whose filesystem the buyer cannot see.
-if [ "${1:-} $2" = "steward run" ] || [ "${1:-} $2" = "steward ui" ]; then
+if [ "${1:-} ${2:-}" = "steward run" ] || [ "${1:-} ${2:-}" = "steward ui" ]; then
     if [ ! -f "$config" ]; then
         echo "steward: first run - writing $config, profiles, skills and context" >&2
         # `--yes` reads STEWARD_LLM_PROVIDER and any provider key from the
