@@ -19,7 +19,13 @@ per-layer guides that do not repeat each other.
 * **`docs/STATUS.md`** — the authoritative reality list: working, partial and not
   built, with how each claim is verified and what only the customer's site can
   prove.
-* A CHANGELOG entry for the documentation restructure itself.
+* **Generated infographics** in the README and the guides: a platform support
+  matrix (`platforms.svg`), an install-path decision diagram
+  (`install-paths.svg`), the first-run ribbon (`first-run.svg`) and the
+  working/partial/not-built split (`reality.svg`). They come from
+  `tools/make_figures.py`, so CI fails if they drift from the text they explain.
+* The demo guide now shows the captured figure, with the plain transcript kept
+  behind a `<details>` block rather than filling the page.
 
 ### Changed
 

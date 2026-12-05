@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="430" viewBox="0 0 1180 430" role="img">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker><marker id="arrowStrong" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#0f766e"/></marker></defs>
+<rect width="1180" height="430" fill="#ffffff"/>
+<text x="44" y="58" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="30" fill="#0f172a" font-weight="700">What is actually real</text>
+<text x="44" y="84" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="15" fill="#64748b" font-weight="400">Read this before promising anything. The evidence-linked version is docs/STATUS.md.</text>
+<rect x="44" y="112" width="352" height="244" rx="16" fill="#ffffff" stroke="#d7dee8" stroke-width="1.5"/>
+<rect x="44" y="112" width="352" height="8" rx="4" fill="#0f766e"/>
+<rect x="66" y="138" width="118" height="30" rx="15.0" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.3"/>
+<text x="125.0" y="157.14" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="11.5" fill="#0f766e" font-weight="400" text-anchor="middle">WORKING</text>
+<circle cx="74" cy="196" r="3.5" fill="#0f766e"/>
+<text x="88" y="201" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">identity, policy, audit</text>
+<circle cx="74" cy="222" r="3.5" fill="#0f766e"/>
+<text x="88" y="227" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">Home Assistant control</text>
+<circle cx="74" cy="248" r="3.5" fill="#0f766e"/>
+<text x="88" y="253" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">three MCP servers + daemon</text>
+<circle cx="74" cy="274" r="3.5" fill="#0f766e"/>
+<text x="88" y="279" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">one profile per person</text>
+<circle cx="74" cy="300" r="3.5" fill="#0f766e"/>
+<text x="88" y="305" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">Docker one-command install</text>
+<circle cx="74" cy="326" r="3.5" fill="#0f766e"/>
+<text x="88" y="331" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">voice, with the voice extra</text>
+<rect x="418" y="112" width="352" height="244" rx="16" fill="#ffffff" stroke="#d7dee8" stroke-width="1.5"/>
+<rect x="418" y="112" width="352" height="8" rx="4" fill="#b45309"/>
+<rect x="440" y="138" width="118" height="30" rx="15.0" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>
+<text x="499.0" y="157.14" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="11.5" fill="#b45309" font-weight="400" text-anchor="middle">PARTIAL</text>
+<circle cx="448" cy="196" r="3.5" fill="#b45309"/>
+<text x="462" y="201" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">desktop control: needs a screen</text>
+<circle cx="448" cy="222" r="3.5" fill="#b45309"/>
+<text x="462" y="227" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">live Hermes is your acceptance</text>
+<circle cx="448" cy="248" r="3.5" fill="#b45309"/>
+<text x="462" y="253" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">voice accuracy depends on the room</text>
+<circle cx="448" cy="274" r="3.5" fill="#b45309"/>
+<text x="462" y="279" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">Assist inside a real HA</text>
+<circle cx="448" cy="300" r="3.5" fill="#b45309"/>
+<text x="462" y="305" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">Windows/macOS service is manual</text>
+<circle cx="448" cy="326" r="3.5" fill="#b45309"/>
+<text x="462" y="331" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">cost ledger sees reported usage</text>
+<rect x="792" y="112" width="352" height="244" rx="16" fill="#ffffff" stroke="#d7dee8" stroke-width="1.5"/>
+<rect x="792" y="112" width="352" height="8" rx="4" fill="#b91c1c"/>
+<rect x="814" y="138" width="118" height="30" rx="15.0" fill="#fee2e2" stroke="#b91c1c" stroke-width="1.3"/>
+<text x="873.0" y="157.14" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="11.5" fill="#b91c1c" font-weight="400" text-anchor="middle">NOT BUILT</text>
+<circle cx="822" cy="196" r="3.5" fill="#b91c1c"/>
+<text x="836" y="201" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">face recogniser</text>
+<circle cx="822" cy="222" r="3.5" fill="#b91c1c"/>
+<text x="836" y="227" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">BLE / Wi-Fi presence adapters</text>
+<circle cx="822" cy="248" r="3.5" fill="#b91c1c"/>
+<text x="836" y="253" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">Windows MSI or macOS app</text>
+<circle cx="822" cy="274" r="3.5" fill="#b91c1c"/>
+<text x="836" y="279" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">Postgres, SSO, Graph/Calendar</text>
+<circle cx="822" cy="300" r="3.5" fill="#b91c1c"/>
+<text x="836" y="305" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">multi-tenant hosting</text>
+<circle cx="822" cy="326" r="3.5" fill="#b91c1c"/>
+<text x="836" y="331" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#334155" font-weight="400">pixel-level computer use</text>
+<text x="44" y="396" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,'Noto Sans',sans-serif" font-size="12.5" fill="#64748b" font-weight="400">Rules of thumb: voice is personalisation, not authentication · one daemon per site · a container has no screen and no microphone</text>
+</svg>

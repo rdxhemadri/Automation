@@ -3,6 +3,10 @@
 The whole install, in the order that works, with a checkpoint after every step.
 If a checkpoint fails, stop — later steps assume it passed.
 
+<div align="center">
+  <img src="assets/first-run.svg" alt="First run: demo, Hermes, model, optional hub, steward init, then chat, with a checkpoint after each step" width="100%">
+</div>
+
 **Time:** about 30 minutes on a host install, most of it downloads; about 10
 minutes with Docker. **You need:** a machine you can install software on, and
 either a GPU with 8 GB+ VRAM (local model) or a payment card (cloud model).
@@ -23,7 +27,11 @@ steward demo
 `home.lock.unlock` **refused** even though the demo passes `confirmed=true`. This
 uses a throwaway database; nothing in your house is touched.
 
-Then choose one of the two install paths.
+Then choose one of the two install paths:
+
+<div align="center">
+  <img src="assets/install-paths.svg" alt="Host install for desktop control; Docker install for a headless control plane" width="100%">
+</div>
 
 ---
 

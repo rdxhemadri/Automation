@@ -1,5 +1,9 @@
 # What actually works
 
+<div align="center">
+  <img src="assets/reality.svg" alt="Working: identity, policy, audit, Home Assistant, MCP, profiles, Docker. Partial: desktop control, live Hermes, voice accuracy, Assist, manual services. Not built: face recogniser, presence adapters, native installers, office backends." width="100%">
+</div>
+
 This page exists so nobody has to guess what they are buying. It is the
 authoritative status list for this build (0.5.2). If another guide disagrees with
 this page, this page wins — and that is a documentation bug worth reporting.

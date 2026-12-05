@@ -16,7 +16,12 @@ Three demos, in increasing order of what they need:
 steward demo
 ```
 
-Expected output, roughly:
+<div align="center">
+  <img src="assets/demo.svg" alt="The real steward demo output: a confident identity with two evidence lines, three tool calls allowed, and an unlock refused by policy" width="100%">
+</div>
+
+<details>
+<summary>Expected output as text</summary>
 
 ```
 Steward demo - Rao Residence
@@ -38,6 +43,8 @@ Steward demo - Rao Residence
    hermes chat          the agent, with these tools registered
    arjun chat           that person's own profile, memory and browser
 ```
+
+</details>
 
 Three things to point at while it runs:
 

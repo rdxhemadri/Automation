@@ -4,6 +4,10 @@ This is the Python install, the one that supports desktop control. It assumes
 Hermes already answers a plain chat ([SETUP-HERMES.md](SETUP-HERMES.md)) and a
 model is configured ([SETUP-LLM.md](SETUP-LLM.md)). Home Assistant is optional.
 
+<div align="center">
+  <img src="assets/install-paths.svg" alt="Host install is the path that gives browser, app and microphone control" width="100%">
+</div>
+
 If you only need the headless half, the container install is shorter:
 [SETUP-DOCKER.md](SETUP-DOCKER.md).
 

@@ -63,10 +63,22 @@ process that holds the Home Assistant token and writes biometric embeddings.
 The agent talks to it through three MCP servers (`identity`, `home`, `desktop`).
 The model can be local or cloud; `steward llm` switches every profile at once.
 
+<div align="center">
+  <img src="docs/assets/architecture.svg" alt="Architecture: identity signals fuse into one decision, policy decides allow, ask or deny, three MCP servers act, and one Hermes profile per person sits alongside" width="900">
+  <br>
+  <sub>Signals become one explainable decision; only the daemon performs a side effect.</sub>
+</div>
+
 The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the identity
 maths and its limits are in [docs/IDENTITY.md](docs/IDENTITY.md).
 
 ## What works on which system
+
+<div align="center">
+  <img src="docs/assets/platforms.svg" alt="Support matrix: the daemon and Home Assistant work everywhere; browser, app and microphone control need a real desktop" width="900">
+  <br>
+  <sub>The same matrix, with the caveats written out, is in <a href="docs/PLATFORMS.md">docs/PLATFORMS.md</a>.</sub>
+</div>
 
 Short version: **the control plane runs anywhere; desktop control needs a real
 signed-in desktop session; a container has neither a screen nor a microphone.**
@@ -88,6 +100,12 @@ Silicon. The complete component-by-platform breakdown, including what each piece
 does and where it must run, is in [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 ## What actually works (no marketing)
+
+<div align="center">
+  <img src="docs/assets/reality.svg" alt="Three columns: working features, partial features that need your machine, and features that are not built" width="900">
+  <br>
+  <sub>If it is not green here, do not promise it to a client. Details: <a href="docs/STATUS.md">docs/STATUS.md</a>.</sub>
+</div>
 
 This is the honest summary. The detailed, evidence-linked version is
 [docs/STATUS.md](docs/STATUS.md).
@@ -115,6 +133,12 @@ for everyone, which is why that distinction is acceptable here.
 | Docker 24+ | the one-command install | optional; Docker Desktop, Linux, or WSL2 |
 
 ## Install
+
+<div align="center">
+  <img src="docs/assets/install-paths.svg" alt="Decision diagram: a host install gives the full product including browser and microphone; a Docker install gives the headless control plane and agent" width="900">
+  <br>
+  <sub>Host install for desktop control; Docker for a headless control plane.</sub>
+</div>
 
 Two supported paths. Pick one; do not mix them on the same machine unless you
 know why.

@@ -12,6 +12,12 @@ so it cannot open *your* signed-in Chrome or launch a GUI app. For that, run
 Hermes on the machine whose screen people use and point it at this daemon
 ([HERMES-INTEGRATION.md](HERMES-INTEGRATION.md)).
 
+<div align="center">
+  <img src="assets/platforms.svg" alt="Platform matrix: Docker runs the control plane, Home Assistant and voice enrolment, but cannot open a browser, launch desktop apps or capture a microphone" width="100%">
+  <br>
+  <sub>The Docker column is the whole boundary: everything except the desktop half.</sub>
+</div>
+
 | You have | Use |
 |---|---|
 | Docker Desktop on Windows or macOS | this page |

@@ -1,5 +1,9 @@
 # Documentation
 
+<div align="center">
+  <img src="assets/reality.svg" alt="Working, partial and not-built summary of the product" width="100%">
+</div>
+
 Every guide is written to be followed top to bottom, with a check after each
 step. If a check fails, stop and fix it — the next guide assumes the previous one
 passed. Commands are literal; `<angle brackets>` are values you replace.

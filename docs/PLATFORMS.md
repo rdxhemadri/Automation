@@ -9,6 +9,12 @@ Steward has three kinds of software, and they do not all fit on the same machine
 3. **The desktop half** — browser profiles, app launch and microphone capture.
    Needs a real, logged-in desktop session with a screen and a microphone.
 
+<div align="center">
+  <img src="assets/platforms.svg" alt="Platform matrix: control plane and Home Assistant work on every platform; browser, app and microphone control need Windows, macOS or a Linux desktop; Docker, WSL2 and cloud cannot open a desktop" width="100%">
+  <br>
+  <sub>Green works, amber needs a caveat, red cannot work there.</sub>
+</div>
+
 Most installation problems come from putting the third kind where it cannot
 work. Decide which machine has the screen first.
 

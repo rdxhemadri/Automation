@@ -461,8 +461,219 @@ def demo() -> Path:
     return write("demo.svg", parts)
 
 
+# -- platform matrix -------------------------------------------------------
+
+def platforms() -> Path:
+    width, height = 1180, 730
+    parts = open_svg(width, height)
+    parts += [
+        text(44, 58, "What runs where", size=30, fill=INK, weight="700"),
+        text(44, 84, "The control plane runs anywhere. Desktop control needs a screen, and a "
+             "microphone is never in a container.", size=15, fill=MUTED),
+        text(width - 44, 58, "one daemon per site", size=13, fill=MUTED, anchor="end"),
+    ]
+
+    columns = ["Windows", "macOS", "Linux", "Docker", "WSL2", "VM / cloud"]
+    centres = [400 + index * 126 for index in range(len(columns))]
+    rows = [
+        ("Daemon, identity, policy, audit", "yyyyyy"),
+        ("Home Assistant devices", "yyyyyy"),
+        ("Agent chat in a terminal", "yyyyyy"),
+        ("Telegram / Discord / Slack", "yyyyyy"),
+        ("Your signed-in browser", "yyynnn"),
+        ("Launch desktop apps", "yyynnn"),
+        ("Microphone capture", "yyypnn"),
+        ("Voice enrolment from WAV", "yyyyyy"),
+        ("Start at boot / restart", "yyyyyy"),
+    ]
+
+    label_x = 60
+    top, row_h = 132, 46
+    parts.append(f'<rect x="44" y="{top - 12}" width="{width - 88}" height="{len(rows) * row_h + 24}" '
+                 f'rx="16" fill="{CARD}" stroke="{LINE}" stroke-width="1.3"/>')
+    for index, name in enumerate(columns):
+        parts.append(text(centres[index], top + 14, name, size=13, fill=INK, weight="700",
+                          anchor="middle"))
+    top += 26
+    for index, (label, states) in enumerate(rows):
+        y = top + index * row_h
+        if index % 2:
+            parts.append(f'<rect x="52" y="{y}" width="{width - 104}" height="{row_h}" rx="8" '
+                         f'fill="#ffffff" stroke="none"/>')
+        parts.append(text(label_x, y + row_h / 2 + 5, label, size=13.5, fill=BODY))
+        for column, state in enumerate(states):
+            colour, ink, glyph = {
+                "y": (ACCENT_SOFT, ACCENT, "✓"),
+                "p": (AMBER_SOFT, AMBER, "!"),
+                "n": (RED_SOFT, RED, "×"),
+            }[state]
+            cx, cy = centres[column], y + row_h / 2
+            parts.append(f'<circle cx="{cx}" cy="{cy}" r="14" fill="{colour}" '
+                         f'stroke="{ink}" stroke-opacity="0.35" stroke-width="1.2"/>')
+            parts.append(text(cx, cy + 5.5, glyph, size=15, fill=ink, weight="700", anchor="middle"))
+
+    legend_y = top + len(rows) * row_h + 34
+    parts += pill(44, legend_y, 170, 34, "✓ works", fill=ACCENT_SOFT, stroke="#99f6e4",
+                  size=12.5, fill_text=ACCENT)
+    parts += pill(226, legend_y, 280, 34, "! possible with a caveat", fill=AMBER_SOFT,
+                  stroke="#fde68a", size=12.5, fill_text=AMBER)
+    parts += pill(518, legend_y, 210, 34, "× cannot work there", fill=RED_SOFT,
+                  stroke="#fecaca", size=12.5, fill_text=RED)
+    parts.append(text(44, legend_y + 64,
+                      "Windows 11 22H2+  ·  macOS 13+ Apple Silicon  ·  details: docs/PLATFORMS.md",
+                      size=12, fill=MUTED))
+    return write("platforms.svg", parts)
+
+
+# -- install paths ---------------------------------------------------------
+
+def install_paths() -> Path:
+    width, height = 1180, 500
+    parts = open_svg(width, height)
+    parts += [
+        text(44, 58, "Two install paths, one product", size=30, fill=INK, weight="700"),
+        text(44, 84, "Choose by whether the agent must use the screen you are looking at.",
+             size=15, fill=MUTED),
+    ]
+
+    # the question
+    q_x, q_w = 390, 400
+    parts.append(card(q_x, 112, q_w, 66, fill="#ffffff"))
+    parts.append(text(q_x + q_w / 2, 146, "Do you need your own browser,", size=14.5,
+                      fill=INK, weight="600", anchor="middle"))
+    parts.append(text(q_x + q_w / 2, 166, "desktop apps or a microphone?", size=14.5,
+                      fill=INK, weight="600", anchor="middle"))
+
+    parts.append(arrow(q_x + 120, 180, 300, 236, strong=True))
+    parts.append(arrow(q_x + q_w - 120, 180, 880, 236, strong=True))
+
+    # left: host install
+    lx, lw = 44, 520
+    parts.append(card(lx, 238, lw, 172, fill="#ffffff"))
+    parts.append(f'<rect x="{lx}" y="238" width="{lw}" height="8" rx="4" fill="{ACCENT}"/>')
+    parts.append(text(lx + 24, 276, "YES — host install", size=18, fill=INK, weight="700"))
+    parts.append(text(lx + 24, 298, "Windows, macOS or Linux, in a venv", size=12.5, fill=MUTED))
+    parts += pill(lx + 300, 286, 196, 30, "full product", fill=ACCENT_SOFT,
+                  stroke="#99f6e4", size=12, fill_text=ACCENT)
+    for index, line in enumerate(("1 · Hermes on the desk", "2 · one model, local or cloud",
+                                  "3 · steward init", "4 · steward run + hermes chat")):
+        parts.append(text(lx + 24, 330 + index * 24, line, size=13, fill=BODY))
+
+    # right: docker
+    rx, rw = 616, 520
+    parts.append(card(rx, 238, rw, 172, fill="#ffffff"))
+    parts.append(f'<rect x="{rx}" y="238" width="{rw}" height="8" rx="4" fill="{BLUE}"/>')
+    parts.append(text(rx + 24, 276, "NO — Docker install", size=18, fill=INK, weight="700"))
+    parts.append(text(rx + 24, 298, "One command, one volume, both containers", size=12.5, fill=MUTED))
+    parts += pill(rx + 340, 286, 156, 30, "headless only", fill=BLUE_SOFT,
+                  stroke="#bfdbfe", size=12, fill_text=BLUE)
+    parts.append(text(rx + 24, 330, "curl … install_container.sh | bash", size=12.5,
+                      fill=BODY, mono=True))
+    for index, line in enumerate(("control plane + agent, configured on first start",
+                                  "chat from the terminal or a bot gateway")):
+        parts.append(text(rx + 24, 356 + index * 24, "·  " + line, size=12.5, fill=BODY))
+
+    band_y = 438
+    parts.append(f'<rect x="44" y="{band_y}" width="{width - 88}" height="40" rx="12" '
+                 f'fill="{CARD}" stroke="{LINE}" stroke-width="1.3"/>')
+    parts.append(text(64, band_y + 25,
+                      "Both end at the same gate:  steward doctor  ·  /healthz  ·  steward demo",
+                      size=13, fill=BODY, mono=True))
+    return write("install-paths.svg", parts)
+
+
+# -- first run ribbon ------------------------------------------------------
+
+def first_run() -> Path:
+    width, height = 1180, 230
+    parts = open_svg(width, height)
+    parts += [
+        text(44, 50, "The first run, in order", size=24, fill=INK, weight="700"),
+        text(44, 74, "Do not skip a checkpoint: a broken model looks like broken tools later.",
+             size=13.5, fill=MUTED),
+    ]
+    steps = [
+        ("0 · demo", "2 min", "no hardware"),
+        ("1 · Hermes", "10 min", "one clean chat"),
+        ("2 · model", "5–20 min", "local or cloud"),
+        ("3 · hub", "optional", "Home Assistant"),
+        ("4 · init", "5 min", "steward init"),
+        ("5 · talk", "1 min", "hermes chat"),
+    ]
+    box_w, gap = 170, 18
+    top = 104
+    for index, (title, time, detail) in enumerate(steps):
+        x = 44 + index * (box_w + gap)
+        fill = ACCENT_SOFT if index in (0, 4) else "#ffffff"
+        parts.append(card(x, top, box_w, 88, fill=fill, radius=12))
+        parts.append(text(x + 14, top + 28, title, size=14, fill=INK, weight="700"))
+        parts.append(text(x + 14, top + 50, time, size=12, fill=ACCENT, weight="600"))
+        parts.append(text(x + 14, top + 70, detail, size=11.5, fill=MUTED))
+        if index < len(steps) - 1:
+            parts.append(arrow(x + box_w + 3, top + 44, x + box_w + gap - 3, top + 44))
+    parts.append(text(44, 218,
+                      "Checkpoint after every step: demo refuses the unlock  ·  chat answers  ·  "
+                      "doctor has no blocking FAIL  ·  the last line is refused in plain language",
+                      size=12, fill=MUTED))
+    return write("first-run.svg", parts)
+
+
+# -- reality split ---------------------------------------------------------
+
+def reality() -> Path:
+    width, height = 1180, 430
+    parts = open_svg(width, height)
+    parts += [
+        text(44, 58, "What is actually real", size=30, fill=INK, weight="700"),
+        text(44, 84, "Read this before promising anything. The evidence-linked version is docs/STATUS.md.",
+             size=15, fill=MUTED),
+    ]
+    groups = [
+        ("WORKING", ACCENT, ACCENT_SOFT, [
+            "identity, policy, audit",
+            "Home Assistant control",
+            "three MCP servers + daemon",
+            "one profile per person",
+            "Docker one-command install",
+            "voice, with the voice extra",
+        ]),
+        ("PARTIAL", AMBER, AMBER_SOFT, [
+            "desktop control: needs a screen",
+            "live Hermes is your acceptance",
+            "voice accuracy depends on the room",
+            "Assist inside a real HA",
+            "Windows/macOS service is manual",
+            "cost ledger sees reported usage",
+        ]),
+        ("NOT BUILT", RED, RED_SOFT, [
+            "face recogniser",
+            "BLE / Wi-Fi presence adapters",
+            "Windows MSI or macOS app",
+            "Postgres, SSO, Graph/Calendar",
+            "multi-tenant hosting",
+            "pixel-level computer use",
+        ]),
+    ]
+    card_w = 352
+    for index, (title, colour, soft, items) in enumerate(groups):
+        x = 44 + index * (card_w + 22)
+        parts.append(card(x, 112, card_w, 244, fill="#ffffff"))
+        parts.append(f'<rect x="{x}" y="112" width="{card_w}" height="8" rx="4" fill="{colour}"/>')
+        parts += pill(x + 22, 138, 118, 30, title, fill=soft, stroke=colour,
+                      size=11.5, fill_text=colour)
+        for row, item in enumerate(items):
+            parts.append(f'<circle cx="{x + 30}" cy="{196 + row * 26}" r="3.5" fill="{colour}"/>')
+            parts.append(text(x + 44, 201 + row * 26, item, size=12.5, fill=BODY))
+    parts.append(text(44, 396,
+                      "Rules of thumb: voice is personalisation, not authentication · "
+                      "one daemon per site · a container has no screen and no microphone",
+                      size=12.5, fill=MUTED))
+    return write("reality.svg", parts)
+
+
 def main() -> int:
-    figures = [architecture(), fusion(), risk_matrix(), demo()]
+    figures = [architecture(), fusion(), risk_matrix(), demo(), platforms(),
+               install_paths(), first_run(), reality()]
     for path in figures:
         print(f"wrote {path.relative_to(ROOT)}  ({path.stat().st_size // 1024} KiB)")
     return 0
