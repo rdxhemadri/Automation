@@ -4,6 +4,9 @@ Everything here assumes `steward doctor` passes and `hermes chat` works. The
 daemon and Hermes are two processes; both must survive a reboot for the install
 to feel like a product.
 
+Before relying on a feature, check [STATUS.md](STATUS.md) — it separates what is
+working, what is partial, and what is not built.
+
 ---
 
 ## 1. Run as a service
@@ -111,8 +114,9 @@ inside WSL2 all use the same three commands; the image is the same one the
 
 Everything the install owns is `var/` — `steward.yaml`, `.env`, `steward.db`
 (with the audit log and voice prints) and `hermes/`. Back that one directory up
-and nothing is left over on the host. Upgrades are `docker compose pull &&
-docker compose up -d`; there is no migration step in 0.x.
+and nothing is left over on the host. For a clone-built image, upgrade with
+`git pull && docker compose up -d --build`; for the published image,
+`docker compose pull && docker compose up -d`. There is no migration step in 0.x.
 
 The `steward` container runs the control plane and `steward-hermes` runs the
 agent on the same volume. Neither can open your browser or launch a desktop app —

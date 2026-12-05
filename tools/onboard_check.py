@@ -63,7 +63,11 @@ def run(argv: list[str], *, cwd: Path, env: dict[str, str], timeout: int = 180) 
 
 
 def main() -> int:
-    steward = shutil.which("steward")
+    # Prefer the console script of the interpreter running this file. A laptop
+    # can have an older Steward in ~/.local/bin that is ahead on PATH, and then
+    # the check would test that build instead of the checkout.
+    neighbour = Path(sys.executable).with_name("steward")
+    steward = str(neighbour) if neighbour.exists() else shutil.which("steward")
     if not steward:
         print("steward is not on PATH - run `pip install -e .` first")
         return 2

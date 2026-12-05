@@ -21,8 +21,8 @@ and the release process, not about running a site — that is
 | wheel content check | the Hermes plugin, the MCP servers, the shipped skills and the example site are actually in the package |
 | `docker build` | the daemon image still builds |
 
-Voice and face extras are **not** installed in the per-push job (~2 GB of torch);
-the weekly `voice.yml` job installs CPU torch and the real model. That is why
+The `voice` and `listen` extras are **not** installed in the per-push job (~2 GB
+of torch); the weekly `voice.yml` job installs CPU torch and the real model. That is why
 `identity/voice.py` and any model loading stay import-guarded inside functions:
 an import at module level would break the base install. Keep it that way.
 
@@ -131,8 +131,10 @@ on three Python versions.
 * **`mcp`** deserves attention: a protocol change can alter tool discovery, so
   check `hermes plugins list` and that the three servers still start over stdio
   (`python -m steward.mcp.home` and then Ctrl-D).
-* **torch / speechbrain / insightface** — stay in optional extras. Never promote
-  them to core dependencies; the base install must stay under a minute.
+* **torch / speechbrain** — stay in the optional `voice` extra. Never promote
+  them to core dependencies; the base install must stay under a minute. There is
+  no face-recognition dependency: the `face` signal kind exists, but no matcher
+  ships.
 
 ## 6. Hermes compatibility
 

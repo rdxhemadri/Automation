@@ -13,8 +13,8 @@ Official docs: <https://hermes-agent.nousresearch.com/docs/getting-started/insta
 
 | Platform | Recommended install | Notes |
 |---|---|---|
-| Windows 10/11 | Hermes Desktop installer, or PowerShell script | No admin rights needed |
-| macOS | Hermes Desktop installer (`.dmg`) | Apple silicon or Intel |
+| Windows 11 22H2+ | Hermes Desktop installer, or PowerShell script | No admin rights needed |
+| macOS 13+ | Hermes Desktop installer (`.dmg`) | Apple Silicon only; Intel Macs are not supported by Hermes |
 | Linux | `install.sh` | Ubuntu/Debian/Fedora tested upstream |
 | WSL2 | `install.sh` inside the distro | Best option for Windows users who want Linux tooling |
 | Android (Termux) | upstream Termux guide | Not supported by Steward's desktop tools |

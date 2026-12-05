@@ -139,7 +139,7 @@ def architecture() -> Path:
     parts.append(card(a_x, top, a_w, height_card))
     parts.append(text(a_x + 20, top + 34, "1 · Who is asking", size=16, fill=INK, weight="700"))
     parts.append(text(a_x + 20, top + 58, "evidence, never a decision", size=12.5, fill=MUTED))
-    signals = ["voice print", "face match", "OS login session",
+    signals = ["voice print", "face sensor (optional)", "OS login session",
                "phone / watch presence", "app-usage habits", "calendar hint"]
     for index, label in enumerate(signals):
         parts += pill(a_x + 20, top + 76 + index * 52, a_w - 40, 36, label)

@@ -166,9 +166,11 @@ Steward's `steward-home` MCP server is the *policy-checked* path and the one to
 use. Some people also want the model to see the whole house directly — dashboards,
 history, automations, template rendering.
 
-HA ships an MCP server (2026.10+): **Settings → System → AI → Model Context
-Protocol → enable**, then copy the URL (`/api/mcp`). Add it to Hermes as an HTTP
-MCP server:
+Home Assistant has shipped an MCP server since 2025.2 (with a one-click card in
+2026.10+): **Settings → System → AI → Model Context Protocol → enable**, then
+copy the URL (`/api/mcp`). Home Assistant documents OAuth sign-in for MCP
+clients; a long-lived token in a header works only for clients that support it.
+Add it to Hermes as an HTTP MCP server:
 
 ```yaml
 mcp_servers:
@@ -188,7 +190,7 @@ calls HA directly. If you add it, add Hermes' own tool filter too:
 ```
 
 For older HA versions, the community [HA-MCP](https://github.com/homeassistant-ai/ha-mcp)
-custom component provides the same thing through HACS.
+custom component provides a different, configuration-oriented toolset.
 
 ---
 

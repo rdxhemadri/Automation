@@ -13,7 +13,8 @@ Three rules follow from that and are enforced in code:
 1. A **single** signal never decides anything.
 2. **Behaviour alone can never be `confident`** (`WEAK_EVIDENCE_CAP`).
 3. Account/profile switching requires a **strong** signal
-   (`voice`, `face`, `explicit`), not a plausible one.
+   (`voice`, `explicit`, or a `face` signal posted by a sensor you add), not a
+   plausible one.
 
 <img src="assets/fusion.svg" alt="Evidence decays by half every 90 seconds; confidence rises with the margin over the runner-up" width="880">
 
@@ -25,7 +26,7 @@ Three rules follow from that and are enforced in code:
 |---|---|---|---|---|
 | `explicit` | Person says "it's me" / UI button | 3.2 | strong | 0.99 |
 | `voice` | ECAPA-TDNN embedding vs enrolled centroid | 2.4 | strong | 0.6–0.97 |
-| `face` | Optional InsightFace embedding | 2.2 | strong | 0.6–0.99 |
+| `face` | **No built-in matcher** — a custom sensor may post one | 2.2 | strong (reserved) | — |
 | `os_session` | Active console login (`quser`, `/dev/console`, `loginctl`) | 1.7 | medium | 0.95 |
 | `device` | Phone/watch/BLE token reported by a presence sensor | 1.2 | medium | 0.8–0.95 |
 | `app_usage` | Laplace-smoothed (person, app, hour) history | 0.7 | weak | 0.2–0.8 |
@@ -140,14 +141,15 @@ Assist) must send clips to `/v1/signals/voice`.
 | Person has a cold | Lower score, same decay → likely `candidate`; explicit confirmation available |
 | TV/YouTube playing someone's voice | A stray voice signal can lift that person; mitigated by device/OS evidence and short half-life. Document as a known limitation |
 | Shared family login | OS session evidence is one input, not the answer |
-| Person without a phone | Device signals absent; voice/face carry it |
+| Person without a phone | Device signals absent; voice carries it |
 | Guest brings a phone on the network | Device tokens are per-person and configured, never inferred from MACs |
 
 ---
 
 ## Privacy and the law (not legal advice)
 
-Voice and face embeddings used to single someone out are **biometric data**:
+Voice embeddings (and any face embeddings a custom sensor adds) used to single
+someone out are **biometric data**:
 
 * **GDPR** treats biometric data processed for unique identification as a
   special category (Art. 9) — it needs explicit consent or another Art. 9 basis,

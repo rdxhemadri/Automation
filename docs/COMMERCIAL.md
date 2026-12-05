@@ -27,7 +27,7 @@ and keeps working. Price the outcome accordingly.
 |---|---|---|---|
 | Sites | 1 | 1 | 1 |
 | People | up to 4 | up to 12 | up to 50 |
-| Identity | device + OS + behaviour | + voice | + voice, optional face |
+| Identity | device + OS + behaviour | + voice | + voice (no face matcher ships) |
 | Home devices | Home Assistant, scenes | + per-person routines | + room presence |
 | Desktop | per-person browser profiles | + app launch, focus | + Windows-MCP/agent-desktop |
 | Support | email, 5 days | email + remote, 2 days | named contact, 1 day |
@@ -55,9 +55,9 @@ white-label branding, on-site visits, model cost management, quarterly reviews.
   Assistant" is fine, using its logo is not.
 * **Model weights:** `speechbrain/spkrec-ecapa-voxceleb` is Apache-2.0.
   pyannote checkpoints are gated and carry their own terms — do **not** bundle
-  them in a paid installer without reading each model card. InsightFace models
-  have non-commercial restrictions for some weights; check before shipping face
-  recognition commercially.
+  them in a paid installer without reading each model card. Steward ships **no
+  face recogniser**; if you add one, some InsightFace weights are non-commercial,
+  so check the model card before selling it.
 * **Chrome/Edge** are proprietary; launch the client's installed copy, never
   redistribute.
 * **Biometric law** (GDPR Art. 9, Illinois BIPA, CCPA) attaches to *you* as the

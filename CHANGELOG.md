@@ -4,6 +4,53 @@ All notable changes to Steward. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are 0.x until the
 plugin and MCP surfaces stop moving.
 
+## [Unreleased] — documentation and honesty pass
+
+The guides described the product to an expert who already knew what worked. They
+now describe it to a first-time user and to a client deciding whether to buy it:
+one plain-language overview, one platform matrix, one reality page, and shorter
+per-layer guides that do not repeat each other.
+
+### Added
+
+* **`docs/PLATFORMS.md`** — what each component does and whether it runs on
+  Windows, macOS, Linux, Docker, WSL2, a VM or a cloud host, plus topology
+  choices and the reason a container cannot open a desktop browser.
+* **`docs/STATUS.md`** — the authoritative reality list: working, partial and not
+  built, with how each claim is verified and what only the customer's site can
+  prove.
+* A CHANGELOG entry for the documentation restructure itself.
+
+### Changed
+
+* README rewritten around what the product is, what works on which system, an
+  honest status table, and two clearly separated install paths.
+* QUICKSTART, SETUP-DOCKER, SETUP-STEWARD and DEPLOYMENT cut down and made
+  sequential, each ending in a checkpoint. Default PATH is Docker for headless
+  installs and the venv for desktop control.
+* `docs/README.md` is now a reading index with paths for a beginner, an operator
+  and a client, instead of a list of 20 equal documents.
+* Removed `docs/SETUP.md`, which duplicated the index with no extra content.
+
+### Fixed
+
+* **The `face` claim.** The docs, the example comments and a commercial table
+  described an optional InsightFace matcher that does not exist in `src/`, and
+  `pip install -e ".[face]"` installed dependencies nothing used. The `face`
+  signal kind and weight stay (a custom sensor may post one); the unused extra
+  is gone and the docs say there is no built-in recogniser.
+* **Hermes platform requirements.** macOS is Apple Silicon only and Windows 11
+  22H2+ is required, matching Hermes' own installation guide.
+* **Home Assistant MCP history.** The built-in MCP server arrived in HA 2025.2,
+  not 2026.10; 2026.10 added the one-click card. The guide no longer dates it
+  incorrectly or implies header auth is the documented client path.
+* **Stale status numbers.** The README claimed 233 tests; the suite now reports
+  251. The Roadmap claimed 0.3.0; it is rewritten for 0.5.2.
+* **`tools/onboard_check.py` could test the wrong binary.** It used the first
+  `steward` on PATH, so a stale install in `~/.local/bin` made the documented
+  first run fail. It now prefers the console script beside the running
+  interpreter.
+
 ## [0.5.2] — 2026-12-04
 
 The one command installed both halves, but a key with its own endpoint still

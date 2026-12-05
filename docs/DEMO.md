@@ -170,8 +170,9 @@ rm -f var/steward.db          # forgets signals, decisions, enrolments, audit
 steward run                   # recreates the schema on start
 ```
 
-Do not delete `var/steward.db` if you have enrolled voices and want to keep them
-— there is no export yet (see [ROADMAP.md](ROADMAP.md)).
+Do not delete `var/steward.db` if you have enrolled voices and want to keep them:
+`steward privacy export` deliberately omits embedding vectors, so a deleted
+database means re-enrolling everyone.
 
 ---
 
