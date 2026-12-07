@@ -34,7 +34,7 @@ voice = [
 ]
 listen = ["sounddevice>=0.4"]
 dev = ["pytest>=9.2.0", "ruff>=0.17.6"]
-lab = ["pytest>=9.2.0", "ruff>=0.17.6", "websockets>=12", "paho-mqtt>=2.0"]
+lab = ["pytest>=9.2.0", "ruff>=0.17.6", "websockets>=12", "paho-mqtt>=2.2.0"]
 
 [project.scripts]
 steward = "steward.cli:main"
