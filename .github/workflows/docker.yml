@@ -256,7 +256,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           # `steward-agent`, not `steward`: GHCR fixes a package's visibility
           # when it is created, and `steward` was created while the repository
